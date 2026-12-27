@@ -1816,7 +1816,11 @@ select:focus {
     align-items: stretch;
   }
   .filter-group {
-    min-width: 100%;
+    width: 100%;
+    min-width: 0;
+  }
+  .filter-group select {
+    width: 100%;
   }
   .courses-grid {
     grid-template-columns: 1fr;
@@ -1841,6 +1845,22 @@ select:focus {
   }
 }
 
+@media (max-width: 720px) {
+  .navbar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.5rem;
+    padding: 0.75rem 1rem;
+  }
+  .header-meta {
+    gap: 0.5rem;
+  }
+  #dataset-badge {
+    margin-right: auto;
+    white-space: normal;
+  }
+}
+
 @media (max-width: 640px) {
   .theme-btn-text {
     display: none;
@@ -1848,8 +1868,14 @@ select:focus {
   .theme-seg-btn {
     padding: 0.35rem 0.45rem;
   }
-  .header-meta {
-    gap: 0.5rem;
+}
+
+@media (max-width: 480px) {
+  .brand-info .subtitle {
+    display: none;
+  }
+  .search-hero {
+    padding: 1rem;
   }
 }
 
