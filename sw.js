@@ -1,6 +1,6 @@
 // Increment the shell version when deploying new assets.
 const prefix = 'coursereg-shell-';
-const cacheName = prefix + '1';
+const cacheName = prefix + '2';
 const files = [
   './',
   'index.html',
@@ -38,7 +38,10 @@ self.addEventListener('activate', (event) =>
 );
 self.addEventListener('fetch', (event) => {
   const req = event.request;
-  if (req.method !== 'GET' || !urls.has(req.url)) return;
+  // Course and period fragments select a view of the same cached document.
+  const url = new URL(req.url);
+  url.hash = '';
+  if (req.method !== 'GET' || !urls.has(url.href)) return;
   // Refresh reports and the shell online, fall back to the last successful response.
   event.respondWith(
     (async () => {
@@ -47,13 +50,13 @@ self.addEventListener('fetch', (event) => {
         const res = await fetch(req);
         if (res.ok) {
           try {
-            await cache.put(req, res.clone());
+            await cache.put(url.href, res.clone());
           } catch {}
           return res;
         }
-        return (await cache.match(req)) || res;
+        return (await cache.match(url.href)) || res;
       } catch (err) {
-        return (await cache.match(req)) || Response.error();
+        return (await cache.match(url.href)) || Response.error();
       }
     })(),
   );
