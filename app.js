@@ -81,8 +81,16 @@ const statMostPopular = document.getElementById('stat-most-popular');
 const statMostPopularRatio = document.getElementById('stat-most-popular-ratio');
 
 // Theme Management (System, Light, Dark)
+function readTheme() {
+  try {
+    return localStorage.getItem('coursereg_theme') || 'system';
+  } catch {
+    return 'system';
+  }
+}
+
 function initTheme() {
-  const savedTheme = localStorage.getItem('coursereg_theme') || 'system';
+  const savedTheme = readTheme();
   applyTheme(savedTheme, false);
 
   themeSegBtns.forEach(btn => {
@@ -96,7 +104,7 @@ function initTheme() {
   if (window.matchMedia) {
     const darkQuery = window.matchMedia('(prefers-color-scheme: dark)');
     const handleOsThemeChange = () => {
-      const currentSetting = localStorage.getItem('coursereg_theme') || 'system';
+      const currentSetting = document.documentElement.getAttribute('data-theme-setting');
       if (currentSetting === 'system') {
         applyTheme('system', false);
       }
@@ -151,6 +159,11 @@ async function init() {
 
     // Pre-calculate uppercase titles for zero-overhead search filtering
     for (const [code, course] of Object.entries(coursesData)) {
+      // Older JSON files stored rounded ratios. Keep full precision until display.
+      for (const row of Object.values(course.history)) {
+        row.oversubscribed = row.demand > row.vacancy;
+        row.ratio = row.vacancy ? row.demand / row.vacancy : 0;
+      }
       course._upperTitle = (course.title || '').toUpperCase();
     }
 
@@ -173,6 +186,7 @@ async function init() {
 function formatRatio(ratio) {
   if (ratio === null || ratio === undefined || isNaN(ratio)) return '-';
   if (ratio > 1.0) {
+    if (ratio < 1.005) return `${ratio.toFixed(3)}x`;
     if (ratio >= 100) return `${Math.round(ratio)}x`;
     if (ratio >= 10) return `${ratio.toFixed(1)}x`;
     return `${ratio.toFixed(2)}x`;
@@ -652,7 +666,7 @@ function createCourseCard(code, course, curRound) {
     } else {
       const shortfall = curRound.demand - curRound.vacancy;
 
-      if (curRound.ratio > 1.0) {
+      if (curRound.demand > curRound.vacancy) {
         badgeHtml = `<span class="badge badge-oversubscribed">+${shortfall} Shortfall</span>`;
         ratioPct = formatRatio(curRound.ratio);
         ratioClass = 'val-danger';
@@ -673,7 +687,8 @@ function createCourseCard(code, course, curRound) {
   let pyHtml = '';
   if (pastYearComparison) {
     const diffDemand = pastYearComparison.demandDiff;
-    const diffPctStr = diffDemand > 0 ? `+${diffDemand} (${pastYearComparison.pctChange}%)` : `${diffDemand} (${pastYearComparison.pctChange}%)`;
+    const percent = pastYearComparison.pctChange === null ? '' : ` (${pastYearComparison.pctChange}%)`;
+    const diffPctStr = `${diffDemand > 0 ? '+' : ''}${diffDemand}${percent}`;
     const trendClass = diffDemand > 0 ? 'trend-up' : (diffDemand < 0 ? 'trend-down' : '');
     pyHtml = `
       <div class="card-past-year">
@@ -761,7 +776,7 @@ function getPastYearComparison(course, currentKey) {
   if (!curData || !pastData) return null;
 
   const demandDiff = curData.demand - pastData.demand;
-  const pctChange = pastData.demand > 0 ? Math.round((demandDiff / pastData.demand) * 100) : (curData.demand > 0 ? 100 : 0);
+  const pctChange = pastData.demand > 0 ? Math.round((demandDiff / pastData.demand) * 100) : null;
 
   return {
     pastKey: pastAyKey,
@@ -863,7 +878,7 @@ function openCourseModal(code) {
       }
     } else {
       const shortfall = curRound.demand - curRound.vacancy;
-      if (curRound.ratio > 1.0) {
+      if (curRound.demand > curRound.vacancy) {
         msRatio.textContent = formatRatio(curRound.ratio);
         msRatio.className = 'ms-val text-danger';
         msRatio.title = `${formatRatio(curRound.ratio)} oversubscribed (+${shortfall} shortfall)`;
@@ -871,11 +886,13 @@ function openCourseModal(code) {
         const pct = Math.round(curRound.ratio * 100);
         msRatio.textContent = `${pct}%`;
         msRatio.className = 'ms-val';
-        msRatio.title = `${pct}% of available seats filled`;
+        msRatio.title = `${pct}% demand relative to vacancy`;
       }
     }
     msQuotaExceeded.textContent = curRound.unalloc_quota.toLocaleString();
   } else {
+    msRatio.className = 'ms-val';
+    msRatio.title = '';
     msVacancy.textContent = 'Not Offered';
     msDemand.textContent = '-';
     msRatio.textContent = '-';
@@ -933,11 +950,9 @@ function openCourseModal(code) {
   // Populate Class Breakdown Table
   populateClassesTable(curRound);
 
-  // Render Historical Chart
-  renderHistoricalChart(course);
-
   courseModal.style.display = 'flex';
   document.body.style.overflow = 'hidden';
+  renderHistoricalChart(course);
 }
 
 function closeModal() {
@@ -971,7 +986,7 @@ function populateHistoryTable(course) {
       }
     } else {
       const shortfall = h.demand - h.vacancy;
-      if (h.ratio > 1.0) {
+      if (h.demand > h.vacancy) {
         ratioDisplay = `${formatRatio(h.ratio)} (+${shortfall})`;
         ratioClass = 'text-danger font-bold';
       } else {
@@ -1036,219 +1051,100 @@ function populateClassesTable(curRound) {
   });
 }
 
-// Generate verbal & numerical YoY Insight with dynamic round detection and round selector pills
+function semesterYears(semester) {
+  return [...new Set(metadata.periods.filter(p => p.semester === semester).map(p => p.ay))].sort();
+}
+
+function yearLabel(ay) {
+  return 'AY' + ay.split('/').map(year => year.slice(-2)).join('/');
+}
+
+function allocationSummary(row) {
+  const gap = row.demand - row.vacancy;
+  const capacity = gap > 0 ? `Shortfall of ${gap}` : gap < 0 ? `${-gap} more seats than applications` : 'Demand equals vacancy';
+  return `${capacity}. Main allocations: ${row.alloc_main}. Reserve allocations: ${row.alloc_reserve}.
+    Unallocated by reason: quota ${row.unalloc_quota}, clashes ${row.unalloc_clash},
+    workload ${row.unalloc_workload}, other ${row.unalloc_others}.`;
+}
+
 function updateYoYInsight(course, semNum, targetRound) {
   if (!yoyInsightBox) return;
-
-  const isSem2 = semNum === 2;
-  const pastAyLabel = isSem2 ? 'AY24/25' : 'AY25/26';
-  const currAyLabel = isSem2 ? 'AY25/26' : 'AY26/27';
-
-  // Helper to check if a round has any activity across available academic years
-  const hasRoundActivity = (r) => {
-    const keys = [
-      `2026/2027_S${semNum}_R${r}`,
-      `2025/2026_S${semNum}_R${r}`,
-      `2024/2025_S${semNum}_R${r}`
-    ];
-    return keys.some(k => {
-      const h = course.history[k];
-      return h && (h.vacancy > 0 || h.demand > 0);
-    });
-  };
-
-  const r1Active = hasRoundActivity(1);
-  const r2Active = hasRoundActivity(2);
-  const r3Active = hasRoundActivity(3);
-
-  // Determine active round
-  let roundNum = targetRound;
-  if (!roundNum) {
-    let prefRound = 1;
-    if (currentPeriodKey) {
-      const m = currentPeriodKey.match(/_R(\d)/);
-      if (m) prefRound = parseInt(m[1], 10);
-    }
-    if (hasRoundActivity(prefRound)) {
-      roundNum = prefRound;
+  const selected = metadata.periods.find(p => p.key === currentPeriodKey);
+  const years = semesterYears(semNum);
+  const ay = selected.semester === semNum
+    ? selected.ay
+    : years.filter(y => y <= selected.ay).at(-1) || years[0];
+  const round = targetRound || selected.round;
+  const key = year => `${year}_S${semNum}_R${round}`;
+  const current = course.history[key(ay)];
+  const comparison = getPastYearComparison(course, key(ay));
+  const records = years.filter(year => course.history[key(year)]);
+  const metrics = records.map(year => {
+    const row = course.history[key(year)];
+    const ratio = row.vacancy ? formatRatio(row.ratio) : '0 seats';
+    return `<div class="yoy-metric-item">${yearLabel(year)}: <strong>${row.demand} demand</strong> / ${row.vacancy} seats (${ratio})</div>`;
+  });
+  let verdict = 'No record for this round in the selected year.';
+  if (current) {
+    verdict = allocationSummary(current);
+    if (comparison) {
+      const past = course.history[comparison.pastKey];
+      const delta = n => n > 0 ? '+' + n : String(n);
+      const change = comparison.pctChange === null ? '' : ` (${comparison.pctChange}%)`;
+      let trend = '';
+      if (current.vacancy && past.vacancy) {
+        const diff = current.ratio - past.ratio;
+        trend = Math.abs(diff) <= 0.1 ? 'Stable competition.' : diff > 0 ? 'Higher competition.' : 'Lower competition.';
+      }
+      verdict = `<strong>${trend}</strong> Compared with ${comparison.label}: demand ${delta(comparison.demandDiff)}${change},
+        seats ${delta(current.vacancy - past.vacancy)}. ${verdict}`;
     } else {
-      // Auto-fallback to the earliest round with actual activity
-      const firstActive = [1, 2, 3].find(r => hasRoundActivity(r));
-      roundNum = firstActive || prefRound;
+      verdict = 'No matching record from the previous year. ' + verdict;
     }
   }
-
-  // Generate round selector pills
-  const pillsHtml = `
-    <div class="yoy-round-pills">
-      <button type="button" class="round-pill-btn ${roundNum === 1 ? 'active' : ''} ${!r1Active ? 'pill-empty' : ''}" data-round="1" title="${r1Active ? 'View Round 1 stats' : 'Not offered in Round 1'}">Round 1${!r1Active ? ' (None)' : ''}</button>
-      <button type="button" class="round-pill-btn ${roundNum === 2 ? 'active' : ''} ${!r2Active ? 'pill-empty' : ''}" data-round="2" title="${r2Active ? 'View Round 2 stats' : 'Not offered in Round 2'}">Round 2${!r2Active ? ' (None)' : ''}</button>
-      <button type="button" class="round-pill-btn ${roundNum === 3 ? 'active' : ''} ${!r3Active ? 'pill-empty' : ''}" data-round="3" title="${r3Active ? 'View Round 3 stats' : 'Not offered in Round 3'}">Round 3${!r3Active ? ' (None)' : ''}</button>
-    </div>
-  `;
-
-  const attachPillListeners = () => {
-    const pills = yoyInsightBox.querySelectorAll('.round-pill-btn');
-    pills.forEach(btn => {
-      btn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        const r = parseInt(btn.getAttribute('data-round'), 10);
-        updateYoYInsight(course, semNum, r);
-      });
-    });
-  };
-
-  // Case 1: No activity in this entire semester
-  if (!r1Active && !r2Active && !r3Active) {
-    yoyInsightBox.innerHTML = `
-      <div class="yoy-insight-header">
-        <div class="yoy-insight-title">
-          <span>ℹ️ Semester ${semNum} Status</span>
-        </div>
-        ${pillsHtml}
-      </div>
-      <div class="yoy-verdict">No registration records found for Semester ${semNum} across AY24/25, AY25/26, or AY26/27.</div>
-    `;
-    attachPillListeners();
-    return;
-  }
-
-  // Case 2: Selected round was not offered, but other rounds were
-  if (!hasRoundActivity(roundNum)) {
-    const activeRounds = [1, 2, 3].filter(r => hasRoundActivity(r));
-    const activeRoundsText = activeRounds.map(r => `Round ${r}`).join(' and ');
-    yoyInsightBox.innerHTML = `
-      <div class="yoy-insight-header">
-        <div class="yoy-insight-title">
-          <span>ℹ️ Round ${roundNum} Status (Semester ${semNum})</span>
-        </div>
-        ${pillsHtml}
-      </div>
-      <div class="yoy-verdict" style="color: #475569;">
-        <strong>Not offered in Round ${roundNum}:</strong> ${course.code} had 0 seats and 0 applications in Round ${roundNum}. This course is offered in <strong>${activeRoundsText}</strong>. Click the pills above to view active round statistics.
-      </div>
-    `;
-    attachPillListeners();
-    return;
-  }
-
-  // Keys for round comparison
-  const pastKey = isSem2 ? `2024/2025_S2_R${roundNum}` : `2025/2026_S1_R${roundNum}`;
-  const currKey = isSem2 ? `2025/2026_S2_R${roundNum}` : `2026/2027_S1_R${roundNum}`;
-  const baseKey = `2024/2025_S1_R${roundNum}`;
-
-  const past = course.history[pastKey];
-  const curr = course.history[currKey];
-  const base = isSem2 ? null : course.history[baseKey];
-
-  if (curr && !past) {
-    const isOver = curr.vacancy === 0 ? curr.demand > 0 : curr.demand > curr.vacancy;
-    const shortfall = curr.demand - curr.vacancy;
-    const compText = curr.vacancy === 0
-      ? `0 Seats (+${curr.demand} Shortfall)`
-      : `${formatRatio(curr.ratio)}${isOver ? ' (+ ' + shortfall + ' Shortfall)' : ''}`;
-
-    yoyInsightBox.innerHTML = `
-      <div class="yoy-insight-header">
-        <div class="yoy-insight-title">
-          <span>💡 Round ${roundNum} Status (${currAyLabel} Sem ${semNum})</span>
-        </div>
-        ${pillsHtml}
-      </div>
-      <div class="yoy-insight-metrics">
-        <div class="yoy-metric-item">Demand: <strong>${curr.demand} applications</strong></div>
-        <div class="yoy-metric-item">Available Seats: <strong>${curr.vacancy}</strong></div>
-        <div class="yoy-metric-item">Competition: <strong class="${isOver ? 'text-danger' : ''}">${compText}</strong></div>
-      </div>
-      <div class="yoy-verdict">ℹ️ <strong>Newly Offered in Round ${roundNum}:</strong> Not offered in Round ${roundNum} during ${pastAyLabel}. ${isOver ? `<strong>+${shortfall} students</strong> were unallocated due to quota limits.` : 'All applicants secured seats.'}</div>
-    `;
-    attachPillListeners();
-    return;
-  }
-
-  if (!curr && past) {
-    yoyInsightBox.innerHTML = `
-      <div class="yoy-insight-header">
-        <div class="yoy-insight-title">
-          <span>📌 Past Round ${roundNum} Status (${pastAyLabel} Sem ${semNum})</span>
-        </div>
-        ${pillsHtml}
-      </div>
-      <div class="yoy-insight-metrics">
-        <div class="yoy-metric-item">Past Demand: <strong>${past.demand}</strong></div>
-        <div class="yoy-metric-item">Past Seats: <strong>${past.vacancy}</strong></div>
-        <div class="yoy-metric-item">Past Competition: <strong>${past.vacancy === 0 ? '0 Seats (+ ' + past.demand + ' Shortfall)' : formatRatio(past.ratio)}</strong></div>
-      </div>
-      <div class="yoy-verdict"><em>No applications recorded for Round ${roundNum} in ${currAyLabel} yet.</em></div>
-    `;
-    attachPillListeners();
-    return;
-  }
-
-  // Both curr and past exist!
-  const demDiff = curr.demand - past.demand;
-  const demPct = past.demand > 0 ? ((demDiff / past.demand) * 100).toFixed(1) : (curr.demand > 0 ? '+100' : '0');
-  const demSign = demDiff > 0 ? `+${demDiff}` : `${demDiff}`;
-
-  const vacDiff = curr.vacancy - past.vacancy;
-  const vacPct = past.vacancy > 0 ? ((vacDiff / past.vacancy) * 100).toFixed(1) : (curr.vacancy > 0 ? '+100' : '0');
-  const vacSign = vacDiff > 0 ? `+${vacDiff}` : `${vacDiff}`;
-
-  const currShortfall = curr.demand - curr.vacancy;
-  const pastShortfall = past.demand - past.vacancy;
-
-  let trendVerdict = '';
-  if (curr.vacancy === 0 && past.vacancy === 0) {
-    trendVerdict = `⚠️ <strong>0 Seats in both years:</strong> Unmet demand shifted by <strong>${demSign}</strong> (${curr.demand} vs ${past.demand} applicants).`;
-  } else if (curr.vacancy === 0) {
-    trendVerdict = `⚠️ <strong>Seats Closed (0 Vacancy):</strong> Resulted in <strong>+${curr.demand} unmet shortfall</strong> (100% quota rejection).`;
-  } else if (past.vacancy === 0) {
-    trendVerdict = `🎉 <strong>Seats Opened:</strong> Capacity expanded from 0 to <strong>${curr.vacancy} seats</strong> with ${curr.demand} applicants!`;
-  } else {
-    const ratioDiff = curr.ratio - past.ratio;
-    if (curr.ratio > past.ratio + 0.1) {
-      trendVerdict = `⚠️ <strong>Higher Competition:</strong> Competition rose by <strong>+${ratioDiff.toFixed(1)}x</strong> over ${pastAyLabel} (+${currShortfall} shortfall vs ${pastShortfall > 0 ? '+' + pastShortfall : '0'}). Demand changed by <strong>${demSign} (${demPct}%)</strong> vs seats <strong>${vacSign} (${vacPct}%)</strong>.`;
-    } else if (curr.ratio < past.ratio - 0.1) {
-      trendVerdict = `📉 <strong>Easier to Secure:</strong> Competition dropped by <strong>${Math.abs(ratioDiff).toFixed(1)}x</strong> compared to ${pastAyLabel}. Available seats changed by <strong>${vacSign} (${vacPct}%)</strong> while demand shifted by <strong>${demSign} (${demPct}%)</strong>.`;
-    } else {
-      trendVerdict = `⚖️ <strong>Stable Competition:</strong> Competition remained very close to ${pastAyLabel} (${formatRatio(curr.ratio)} vs ${formatRatio(past.ratio)}).`;
-    }
-  }
-
-  let baseMetricItem = '';
-  if (base && (base.demand > 0 || base.vacancy > 0)) {
-    baseMetricItem = `<div class="yoy-metric-item">AY24/25: <strong>${base.demand} Demand</strong> / ${base.vacancy} Seats (${base.vacancy === 0 ? '0 Seats' : formatRatio(base.ratio)})</div>`;
-  }
-
+  const pills = [1, 2, 3].map(r => {
+    const available = years.some(year => course.history[`${year}_S${semNum}_R${r}`]);
+    return `<button type="button" class="round-pill-btn ${r === round ? 'active' : ''} ${available ? '' : 'pill-empty'}"
+      data-round="${r}">Round ${r}${available ? '' : ' (None)'}</button>`;
+  });
   yoyInsightBox.innerHTML = `
     <div class="yoy-insight-header">
-      <div class="yoy-insight-title">
-        <span>💡 Round ${roundNum} Year-over-Year Insight (Semester ${semNum})</span>
-      </div>
-      ${pillsHtml}
+      <div class="yoy-insight-title">${ay ? yearLabel(ay) : ''} Semester ${semNum} · Round ${round}</div>
+      <div class="yoy-round-pills">${pills.join('')}</div>
     </div>
-    <div class="yoy-insight-metrics">
-      ${baseMetricItem}
-      <div class="yoy-metric-item">${pastAyLabel}: <strong>${past.demand} Demand</strong> / ${past.vacancy} Seats (${past.vacancy === 0 ? '0 Seats' : formatRatio(past.ratio)})</div>
-      <div class="yoy-metric-item">${currAyLabel}: <strong>${curr.demand} Demand</strong> / ${curr.vacancy} Seats (${curr.vacancy === 0 ? '0 Seats' : formatRatio(curr.ratio)})</div>
-    </div>
-    <div class="yoy-verdict">${trendVerdict}</div>
-  `;
-  attachPillListeners();
+    <div class="yoy-insight-metrics">${metrics.join('')}</div>
+    <div class="yoy-verdict">${verdict}</div>`;
+  yoyInsightBox.querySelectorAll('.round-pill-btn').forEach(btn => {
+    btn.addEventListener('click', () => updateYoYInsight(course, semNum, Number(btn.dataset.round)));
+  });
 }
 
 // Render Comparison Chart with Chart.js
 function renderHistoricalChart(course) {
-  const ctx = document.getElementById('historicalChart').getContext('2d');
+  const canvas = document.getElementById('historicalChart');
+  const draw = config => {
+    canvas.parentElement.hidden = true;
+    if (typeof Chart === 'function') {
+      try {
+        canvas.parentElement.hidden = false;
+        activeChart = new Chart(canvas.getContext('2d'), config);
+        return;
+      } catch (error) {
+        console.warn('Chart unavailable', error);
+        canvas.parentElement.hidden = true;
+      }
+    }
+    chartSectionSub.textContent = 'Chart unavailable. See the history table below.';
+  };
   if (activeChart) {
     activeChart.destroy();
+    activeChart = null;
   }
 
   const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
   const currVacBg = isDark ? 'rgba(82, 157, 255, 0.92)' : 'rgba(0, 61, 124, 0.95)';
   const currVacBorder = isDark ? '#3b82f6' : '#002752';
   const pastVacBg = isDark ? 'rgba(148, 163, 184, 0.65)' : 'rgba(148, 163, 184, 0.85)';
-  const y24VacBg = isDark ? 'rgba(100, 116, 139, 0.65)' : 'rgba(203, 213, 225, 0.85)';
   const axisTicksColor = isDark ? '#94a3b8' : '#64748b';
   const axisGridColor = isDark ? 'rgba(255, 255, 255, 0.08)' : '#f1f5f9';
   const legendTextColor = isDark ? '#f1f5f9' : '#0f172a';
@@ -1261,137 +1157,28 @@ function renderHistoricalChart(course) {
     const semNum = currentChartMode === 's2' ? 2 : 1;
 
     if (chartSectionTitle) chartSectionTitle.textContent = `Semester ${semNum} Multi-Year Comparison`;
-    if (chartSectionSub) {
-      chartSectionSub.textContent = semNum === 1
-        ? `Comparing Demand (Applications) vs Vacancy (Seats) across AY24/25, AY25/26, and AY26/27 for Semester 1`
-        : `Comparing Demand (Applications) vs Vacancy (Seats) between AY24/25 and AY25/26 for Semester 2`;
-    }
-
-    // Update the insight summary box
+    const years = semesterYears(semNum);
+    chartSectionSub.textContent = `Demand and vacancy across ${years.map(yearLabel).join(', ')}`;
     updateYoYInsight(course, semNum);
 
     const labels = ['Round 1', 'Round 2', 'Round 3'];
-    let datasets = [];
-
-    if (semNum === 1) {
-      const y24Dem = [], y24Vac = [];
-      const y25Dem = [], y25Vac = [];
-      const y26Dem = [], y26Vac = [];
-
-      [1, 2, 3].forEach(r => {
-        const h24 = course.history[`2024/2025_S1_R${r}`];
-        const h25 = course.history[`2025/2026_S1_R${r}`];
-        const h26 = course.history[`2026/2027_S1_R${r}`];
-
-        y24Dem.push(h24 ? h24.demand : 0);
-        y24Vac.push(h24 ? h24.vacancy : 0);
-        y25Dem.push(h25 ? h25.demand : 0);
-        y25Vac.push(h25 ? h25.vacancy : 0);
-        y26Dem.push(h26 ? h26.demand : 0);
-        y26Vac.push(h26 ? h26.vacancy : 0);
+    const datasets = years.flatMap((year, index) => {
+      const rows = [1, 2, 3].map(r => course.history[`${year}_S${semNum}_R${r}`]);
+      const latest = index === years.length - 1;
+      return ['demand', 'vacancy'].map(field => {
+        const demand = field === 'demand';
+        return {
+          label: `${yearLabel(year)} S${semNum} ${demand ? 'Demand' : 'Vacancy'}`,
+          data: rows.map(row => row?.[field] ?? null),
+          backgroundColor: demand ? (latest ? '#ef7c00' : '#fbbf24') : (latest ? currVacBg : pastVacBg),
+          borderColor: demand ? '#c2410c' : currVacBorder,
+          borderWidth: 1,
+          borderRadius: 4
+        };
       });
+    });
 
-      datasets = [
-        {
-          label: 'AY24/25 S1 Demand',
-          data: y24Dem,
-          backgroundColor: 'rgba(251, 191, 36, 0.85)',
-          borderColor: '#f59e0b',
-          borderWidth: 1,
-          borderRadius: 4
-        },
-        {
-          label: 'AY24/25 S1 Vacancy',
-          data: y24Vac,
-          backgroundColor: y24VacBg,
-          borderColor: '#94a3b8',
-          borderWidth: 1,
-          borderRadius: 4
-        },
-        {
-          label: 'AY25/26 S1 Demand',
-          data: y25Dem,
-          backgroundColor: 'rgba(245, 158, 11, 0.85)',
-          borderColor: '#d97706',
-          borderWidth: 1,
-          borderRadius: 4
-        },
-        {
-          label: 'AY25/26 S1 Vacancy',
-          data: y25Vac,
-          backgroundColor: pastVacBg,
-          borderColor: '#64748b',
-          borderWidth: 1,
-          borderRadius: 4
-        },
-        {
-          label: 'AY26/27 S1 Demand',
-          data: y26Dem,
-          backgroundColor: 'rgba(239, 124, 0, 0.95)',
-          borderColor: '#c2410c',
-          borderWidth: 1,
-          borderRadius: 4
-        },
-        {
-          label: 'AY26/27 S1 Vacancy',
-          data: y26Vac,
-          backgroundColor: currVacBg,
-          borderColor: currVacBorder,
-          borderWidth: 1,
-          borderRadius: 4
-        }
-      ];
-    } else {
-      const y24Dem = [], y24Vac = [];
-      const y25Dem = [], y25Vac = [];
-
-      [1, 2, 3].forEach(r => {
-        const h24 = course.history[`2024/2025_S2_R${r}`];
-        const h25 = course.history[`2025/2026_S2_R${r}`];
-
-        y24Dem.push(h24 ? h24.demand : 0);
-        y24Vac.push(h24 ? h24.vacancy : 0);
-        y25Dem.push(h25 ? h25.demand : 0);
-        y25Vac.push(h25 ? h25.vacancy : 0);
-      });
-
-      datasets = [
-        {
-          label: 'AY24/25 S2 Demand',
-          data: y24Dem,
-          backgroundColor: 'rgba(245, 158, 11, 0.85)',
-          borderColor: '#d97706',
-          borderWidth: 1,
-          borderRadius: 4
-        },
-        {
-          label: 'AY24/25 S2 Vacancy',
-          data: y24Vac,
-          backgroundColor: pastVacBg,
-          borderColor: '#64748b',
-          borderWidth: 1,
-          borderRadius: 4
-        },
-        {
-          label: 'AY25/26 S2 Demand',
-          data: y25Dem,
-          backgroundColor: 'rgba(239, 124, 0, 0.95)',
-          borderColor: '#c2410c',
-          borderWidth: 1,
-          borderRadius: 4
-        },
-        {
-          label: 'AY25/26 S2 Vacancy',
-          data: y25Vac,
-          backgroundColor: currVacBg,
-          borderColor: currVacBorder,
-          borderWidth: 1,
-          borderRadius: 4
-        }
-      ];
-    }
-
-    activeChart = new Chart(ctx, {
+    draw({
       type: 'bar',
       data: {
         labels: labels,
@@ -1484,7 +1271,7 @@ function renderHistoricalChart(course) {
       demandData.push(h.demand);
     });
 
-    activeChart = new Chart(ctx, {
+    draw({
       type: 'bar',
       data: {
         labels: labels,
@@ -1558,4 +1345,9 @@ function renderHistoricalChart(course) {
 
 // Start Application on DOM Ready
 document.addEventListener('DOMContentLoaded', init);
+window.addEventListener('load', () => {
+  if (!activeChart && currentModalCourse && courseModal.style.display === 'flex') {
+    renderHistoricalChart(currentModalCourse);
+  }
+});
 

@@ -72,7 +72,9 @@ You can publish this project to GitHub Pages in under 2 minutes:
 
 When NUS releases new CourseReg round vacancy reports:
 
-1. Place the new PDF into your reports folder (e.g. `2627s2round_1.pdf`).
+Each report replaces its entire academic year, semester and round combination. Other periods are preserved. Use one complete PDF per period. Empty and duplicate inputs abort the import.
+
+1. Place the new PDF into your `reports/` folder (e.g. `2627s2round_1.pdf`).
 2. Run the parser script:
    ```bash
    python parse_reports.py

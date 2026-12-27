@@ -1,10 +1,13 @@
+import argparse
 import urllib.request
 import json
 import os
 import time
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-DATA_DIR = os.path.join(BASE_DIR, "data")
+parser = argparse.ArgumentParser()
+parser.add_argument("--data-dir", default=os.path.join(BASE_DIR, "data"))
+DATA_DIR = parser.parse_args().data_dir
 data_path = os.path.join(DATA_DIR, "coursereg_data.json")
 meta_path = os.path.join(DATA_DIR, "metadata.json")
 
@@ -14,7 +17,14 @@ with open(data_path, "r", encoding="utf-8") as f:
 
 # Download NUSMods module info
 nusmods_info = {}
-years = ['2023-2024', '2024-2025', '2025-2026', '2026-2027']
+with open(meta_path, "r", encoding="utf-8") as f:
+    meta = json.load(f)
+
+# Include the preceding year for courses missing from the first catalog.
+starts = {int(p["ay"].split("/")[0]) for p in meta["periods"]}
+if not courses or not starts:
+    raise ValueError("Cannot enrich an empty database")
+years = [f"{year}-{year + 1}" for year in sorted(starts | {min(starts) - 1})]
 
 for yr in years:
     url = f"https://api.nusmods.com/v2/{yr}/moduleInformation.json"
@@ -111,8 +121,6 @@ with open(data_path, "w", encoding="utf-8") as f:
     json.dump(courses, f, separators=(',', ':'))
 
 # Update metadata.json
-with open(meta_path, "r", encoding="utf-8") as f:
-    meta = json.load(f)
 
 meta['faculties'] = sorted(list(all_faculties))
 meta['departments'] = sorted(list(all_depts))

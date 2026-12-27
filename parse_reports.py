@@ -3,6 +3,10 @@ import re
 import json
 import glob
 import time
+import tempfile
+import subprocess
+import sys
+from pathlib import Path
 from collections import defaultdict
 import pdfplumber
 
@@ -59,17 +63,24 @@ def extract_meta_from_pdf(first_page_text, filename):
 
     fn_match = re.search(r'(\d{2})(\d{2})s(\d)round_?(\d)', filename, re.IGNORECASE)
     
+    if not fn_match and not (round_match and sem_match and ay_match):
+        raise ValueError(f"Cannot identify report period: {filename}")
+
     round_num = int(round_match.group(1)) if round_match else (int(fn_match.group(4)) if fn_match else 1)
     sem_num = int(sem_match.group(1)) if sem_match else (int(fn_match.group(3)) if fn_match else 1)
     
     if ay_match:
         ay_str = ay_match.group(1).replace('-', '/')
-    elif fn_match:
-        y1 = 2000 + int(fn_match.group(1))
-        y2 = 2000 + int(fn_match.group(2))
-        ay_str = f"{y1}/{y2}"
     else:
-        ay_str = "AY2026/2027"
+        ay_str = f"20{fn_match.group(1)}/20{fn_match.group(2)}"
+
+    start, end = map(int, ay_str.split('/'))
+    if end != start + 1 or sem_num not in (1, 2) or round_num not in (1, 2, 3):
+        raise ValueError(f"Invalid report period: {filename}")
+    if fn_match and (ay_str, sem_num, round_num) != (
+        f"20{fn_match.group(1)}/20{fn_match.group(2)}", int(fn_match.group(3)), int(fn_match.group(4))
+    ):
+        raise ValueError(f"Conflicting report period: {filename}")
 
     period_key = f"{ay_str}_S{sem_num}_R{round_num}"
     return {
@@ -137,22 +148,34 @@ def process_pdf(pdf_path):
         print(f"  Extracted {len(records)} class rows across {num_pages} pages in {time.time()-t0:.2f}s ({meta['label']})")
         return meta, records
 
-def build_database(pdf_folder, output_dir):
+def build_database(pdf_folder, output_dir, *, enrich=False):
     pdf_files = sorted(glob.glob(os.path.join(pdf_folder, "*.pdf")))
     print(f"Found {len(pdf_files)} PDF files in {pdf_folder}")
 
-    courses_db = {}
-    periods_meta = []
+    if not pdf_files:
+        raise ValueError("No PDF reports found. Existing database unchanged.")
+
+    output = Path(output_dir)
+    data_path = output / "coursereg_data.json"
+    meta_path = output / "metadata.json"
+    if data_path.exists() != meta_path.exists():
+        raise ValueError("Incomplete existing database")
+    courses_db = json.loads(data_path.read_text(encoding="utf-8")) if data_path.exists() else {}
+    metadata = json.loads(meta_path.read_text(encoding="utf-8")) if meta_path.exists() else {}
+    periods_meta = metadata.get("periods", [])
     seen_periods = set()
-    faculties = set()
-    departments = set()
 
     for pdf_file in pdf_files:
         meta, records = process_pdf(pdf_file)
         period_key = meta["key"]
-        if period_key not in seen_periods:
-            seen_periods.add(period_key)
-            periods_meta.append(meta)
+        if not records or period_key in seen_periods:
+            raise ValueError(f"Empty or duplicate report: {pdf_file}")
+        seen_periods.add(period_key)
+        # A revised report replaces only its own period, including removed classes.
+        periods_meta = [p for p in periods_meta if p["key"] != period_key]
+        periods_meta.append(meta)
+        for course in courses_db.values():
+            course["history"].pop(period_key, None)
 
         period_course_agg = defaultdict(lambda: {
             "vacancy": 0,
@@ -172,9 +195,6 @@ def build_database(pdf_folder, output_dir):
             dept = r["dept"]
             title = r["title"]
             
-            if fac: faculties.add(fac)
-            if dept: departments.add(dept)
-
             if code not in courses_db:
                 courses_db[code] = {
                     "code": code,
@@ -215,8 +235,7 @@ def build_database(pdf_folder, output_dir):
         for code, agg_data in period_course_agg.items():
             vac = agg_data["vacancy"]
             dem = agg_data["demand"]
-            ratio = round(dem / vac, 2) if vac > 0 else 0.0
-            no_vacancy = (vac == 0 and dem > 0)
+            ratio = dem / vac if vac > 0 else 0.0
             diff = dem - vac
             oversubscribed = dem > vac
 
@@ -246,23 +265,38 @@ def build_database(pdf_folder, output_dir):
 
     periods_meta.sort(key=period_sort_key)
 
-    os.makedirs(output_dir, exist_ok=True)
-    
-    data_output = os.path.join(output_dir, "coursereg_data.json")
-    with open(data_output, "w", encoding="utf-8") as f:
-        json.dump(courses_db, f, separators=(',', ':'))
-    print(f"Saved {len(courses_db)} courses to {data_output} ({os.path.getsize(data_output) / 1024:.1f} KB)")
+    courses_db = {code: c for code, c in courses_db.items() if c["history"]}
+    for course in courses_db.values():
+        semesters = {row["semester"] for row in course["history"].values()}
+        course["sem_offered"] = "both" if len(semesters) == 2 else f"sem{next(iter(semesters))}"
+    metadata.update(
+        total_courses=len(courses_db), periods=periods_meta,
+        faculties=sorted({c["faculty"] for c in courses_db.values() if c["faculty"]}),
+        departments=sorted({c["dept"] for c in courses_db.values() if c["dept"]}),
+        su_count=sum(bool(c.get("su")) for c in courses_db.values()),
+        cscu_count=sum(bool(c.get("cscu")) for c in courses_db.values()),
+        last_updated=time.strftime("%Y-%m-%d %H:%M:%S"),
+    )
 
-    meta_output = os.path.join(output_dir, "metadata.json")
-    with open(meta_output, "w", encoding="utf-8") as f:
-        json.dump({
-            "total_courses": len(courses_db),
-            "periods": periods_meta,
-            "faculties": sorted(list(faculties)),
-            "departments": sorted(list(departments)),
-            "last_updated": time.strftime("%Y-%m-%d %H:%M:%S")
-        }, f, indent=2)
-    print(f"Saved metadata to {meta_output}")
+    output.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=output) as tmp:
+        staged_data = Path(tmp) / data_path.name
+        staged_meta = Path(tmp) / meta_path.name
+        staged_data.write_text(json.dumps(courses_db, separators=(',', ':')), encoding="utf-8")
+        staged_meta.write_text(json.dumps(metadata, indent=2), encoding="utf-8")
+        if enrich:
+            script = Path(__file__).with_name("enrich_from_nusmods.py")
+            subprocess.run([sys.executable, str(script), "--data-dir", tmp], check=True)
+
+        saved = json.loads(staged_data.read_text(encoding="utf-8"))
+        info = json.loads(staged_meta.read_text(encoding="utf-8"))
+        keys = {p["key"] for p in info["periods"]}
+        if (not saved or len(saved) != info["total_courses"] or saved.keys() != courses_db.keys()
+                or keys != {k for c in saved.values() for k in c["history"]}):
+            raise ValueError("Generated database failed validation")
+        staged_data.replace(data_path)
+        staged_meta.replace(meta_path)
+
 
 if __name__ == "__main__":
     BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -277,14 +311,4 @@ if __name__ == "__main__":
         else:
             PDF_FOLDER = BASE_DIR
 
-    build_database(PDF_FOLDER, OUTPUT_DIR)
-    print("\n--- Running NUSMods API Canonical Enrichment ---")
-    try:
-        import subprocess
-        import sys
-        script_dir = os.path.dirname(os.path.abspath(__file__))
-        enrich_script = os.path.join(script_dir, "enrich_from_nusmods.py")
-        subprocess.run([sys.executable, enrich_script], check=True)
-    except Exception as e:
-        print(f"Enrichment note: {e}")
-
+    build_database(PDF_FOLDER, OUTPUT_DIR, enrich=True)
