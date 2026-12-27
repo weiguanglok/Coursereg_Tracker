@@ -12,14 +12,17 @@ An interactive, responsive web application for NUS students to search course dem
 
 ## 🌟 Key Features
 
-- 🔍 **Instant Search & Autocomplete**: Search by module/course code (e.g., `CS2040C`, `AR2228`, `GEA1000`) or title.
+- **Course explorer** — Press `/` to search by code or title. Browsing starts with the selected round. Searching includes historical courses. Use Filters to include all rounds while browsing.
 - 📈 **Oversubscription Analysis**: Instantly identify modules where `Demand > Vacancy`, with calculated competition ratios (e.g. `2.45x Oversubscribed`) and quota deficit metrics.
 - 📅 **Year-over-Year Historical Comparison**:
   - Compare current round statistics with the **exact same round from the previous academic year** (e.g. AY26/27 Sem 1 Round 1 vs AY25/26 Sem 1 Round 1).
   - Visual side-by-side comparative charts powered by Chart.js.
 - 🏫 **Class-Level Granularity**: View individual lecture and tutorial classes (D1, L1, etc.), showing actual quotas, timetable clashes, and workload limit rejections.
 - 🎯 **Advanced Filtering**: Filter by Faculty/School, round view, and "Only Oversubscribed" courses.
-- ⚡ **100% Static & Lightweight**: Pre-indexed client-side JSON database loads in milliseconds without any server or database required.
+- **Compare** — Pick up to four courses with the plus buttons. Compare applications, vacancies, competition and allocation history, including a per-round heatmap.
+- **Personal views** — Bookmarks, the last 24 courses opened, desktop layout and theme preferences stay in this browser. If storage is unavailable, they last for this session.
+- **Share and export** — Copy a course link with the selected report period. CSV exports include every matching row across all pages. Blank cells indicate missing data or an undefined ratio.
+- **Offline access** — Open once online over HTTPS or localhost. Wait for the offline status under Use offline. Reopen online for updated reports. Install from a supported browser or add to the home screen.
 
 ---
 
@@ -29,7 +32,11 @@ An interactive, responsive web application for NUS students to search course dem
 nus-coursereg-tracker/
 ├── index.html                   # Main web application UI
 ├── style.css                    # Modern, responsive styling
-├── app.js                       # Search, filtering, and Chart.js integration
+├── app.js                       # Explorer, filters, bookmarks, export and motion
+├── details.js                   # Course details, charts and comparison
+├── manifest.webmanifest         # Installable web app
+├── sw.js                        # Offline cache and network refresh
+├── assets/                      # Icons, fonts, Chart.js and GSAP
 ├── parse_reports.py             # Python script to parse PDF vacancy reports into JSON
 ├── data/
 │   ├── coursereg_data.json      # Indexed course database (generated)
@@ -90,7 +97,9 @@ To test locally without an internet connection:
 # In this directory:
 python -m http.server 8000
 ```
-Open [http://localhost:8000](http://localhost:8000) in your browser.
+Open [http://localhost:8000](http://localhost:8000) in your browser. No frontend build step is required. Update the file list and cache version in `sw.js` when deploying changes to the offline shell.
+
+The bundled dependencies retain their own terms. See the notices in `assets/` for Chart.js 4.4.9, Plus Jakarta Sans and JetBrains Mono, and the [GSAP standard license](https://gsap.com/standard-license/) for GSAP 3.13.0.
 
 ---
 

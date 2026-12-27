@@ -1,475 +1,280 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>NUS CourseReg Demand & Vacancy Tracker</title>
-  <meta name="description" content="Search and analyze NUS CourseReg course vacancies, demand, oversubscription ratios, and past-year historical comparisons." />
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=2.5" />
-  <!-- Theme early initializer to prevent FOUC -->
-  <script>
-    (function() {
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>NUS CourseReg Tracker</title>
+    <meta
+      name="description"
+      content="Compare NUS CourseReg applications, vacancies and registration outcomes across rounds and academic years."
+    />
+    <meta name="theme-color" content="#003d7c" />
+    <link rel="icon" href="assets/mark.svg" />
+    <link rel="manifest" href="manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="assets/icon-192.png" />
+    <script>
       try {
-        const saved = localStorage.getItem('coursereg_theme') || 'system';
-        const prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
-        const effective = saved === 'system' ? (prefersDark ? 'dark' : 'light') : saved;
-        document.documentElement.setAttribute('data-theme', effective);
-        document.documentElement.setAttribute('data-theme-setting', saved);
-      } catch (e) {}
-    })();
-  </script>
-  <!-- Chart.js for comparative historical visualizations -->
-  <script async src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-</head>
-<body>
-  <div class="app-container">
-    <!-- Navigation / Header -->
-    <header class="navbar">
-      <div class="brand">
-        <div class="brand-badge">NUS</div>
-        <div class="brand-info">
-          <h1>CourseReg Tracker</h1>
-          <span class="subtitle">Vacancy & Demand Statistics • Past Year Comparison</span>
-        </div>
-      </div>
-      <div class="header-meta">
-        <span class="badge badge-pill" id="dataset-badge">Loading data...</span>
-        <!-- Theme Mode Switcher -->
-        <div class="theme-segmented-control" role="group" aria-label="Theme Selection">
-          <button type="button" class="theme-seg-btn" data-theme-val="system" title="Follow System Theme" aria-label="Follow System Theme">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"></rect><line x1="8" y1="21" x2="16" y2="21"></line><line x1="12" y1="17" x2="12" y2="21"></line></svg>
-            <span class="theme-btn-text">Auto</span>
-          </button>
-          <button type="button" class="theme-seg-btn" data-theme-val="light" title="Light Mode" aria-label="Light Mode">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"></circle><line x1="12" y1="1" x2="12" y2="3"></line><line x1="12" y1="21" x2="12" y2="23"></line><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line><line x1="1" y1="12" x2="3" y2="12"></line><line x1="21" y1="12" x2="23" y2="12"></line><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line></svg>
-            <span class="theme-btn-text">Light</span>
-          </button>
-          <button type="button" class="theme-seg-btn" data-theme-val="dark" title="Dark Mode" aria-label="Dark Mode">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path></svg>
-            <span class="theme-btn-text">Dark</span>
-          </button>
-        </div>
-        <a href="https://github.com/weiguanglok/Coursereg_Tracker" target="_blank" id="gh-link" class="icon-link" title="GitHub Repository">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 19c-5 1.5-5-2.5-7-3m14 6v-3.87a3.37 3.37 0 0 0-.94-2.61c3.14-.35 6.44-1.54 6.44-7A5.44 5.44 0 0 0 20 4.77 5.07 5.07 0 0 0 19.91 1S18.73.65 16 2.48a13.38 13.38 0 0 0-7 0C6.27.65 5.09 1 5.09 1A5.07 5.07 0 0 0 5 4.77a5.44 5.44 0 0 0-1.5 3.78c0 5.42 3.3 6.61 6.44 7A3.37 3.37 0 0 0 9 18.13V22"></path></svg>
-        </a>
-      </div>
+        const t = localStorage.getItem('coursereg_theme');
+        if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
+      } catch {}
+    </script>
+    <link rel="stylesheet" href="style.css" />
+    <script defer src="assets/gsap.min.js"></script>
+    <script defer src="assets/chart.umd.js"></script>
+    <script defer src="app.js"></script>
+    <script defer src="details.js"></script>
+  </head>
+  <body>
+    <header class="mobile">
+      <button data-open="menu" data-icon="menu" aria-label="Open navigation"></button
+      ><img src="assets/mark.svg" alt="" width="28" height="28" />CourseReg Tracker<button
+        data-view="saved"
+        aria-label="Saved courses"
+        data-icon="bookmark"
+      ></button>
     </header>
-
-    <!-- Main Content Area -->
-    <main class="main-layout">
-      <!-- Search & Hero Filter Area -->
-      <section class="search-hero">
-        <div class="search-input-wrapper">
-          <svg class="search-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
-          <input 
-            type="text" 
-            id="search-input" 
-            placeholder="Search by Course Code or Title (e.g. CS2040, AR2228, GEA1000)..." 
-            autocomplete="off" 
-            autofocus 
+    <aside id="rail">
+      <div id="sidebar">
+        <div class="brand">
+          <img src="assets/mark.svg" width="36" height="36" alt="" />
+          <div>CourseReg Tracker<small>NUS course registration</small></div>
+          <button class="mobile" data-close data-icon="x" aria-label="Close menu"></button>
+        </div>
+        <nav aria-label="Courses">
+          <button data-view="explore" data-icon="books" aria-current="page">Course explorer</button>
+          <button data-view="saved" data-icon="bookmark">Saved courses<span id="saved-count"></span></button>
+          <button data-view="recent" data-icon="history">Recently viewed</button>
+          <button data-open="compare" data-icon="compare">Compare<span id="compare-count"></span></button>
+        </nav>
+        <div class="side-section">
+          <h2>Resources</h2>
+          <button data-open="guide" data-icon="info">Round guide</button>
+          <button data-open="priority" data-icon="layers">Allocation guide</button>
+          <a
+            id="gh-link"
+            data-icon="github"
+            href="https://github.com/weiguanglok/Coursereg_Tracker"
+            target="_blank"
+            rel="noopener"
+            >GitHub<span data-icon="external"></span
+          ></a>
+        </div>
+        <div class="bottom">
+          <button id="install" hidden data-icon="download">Install tracker</button>
+          <button data-open="install-help" id="install-help-btn" data-icon="phone">Use offline</button>
+          <div class="seg theme" aria-label="Theme" role="group">
+            <button data-theme-val="system" data-icon="monitor">Auto</button
+            ><button data-theme-val="light" data-icon="sun">Light</button
+            ><button data-theme-val="dark" data-icon="moon">Dark</button>
+          </div>
+        </div>
+      </div>
+    </aside>
+    <main>
+      <div class="heading">
+        <div>
+          <h1 id="title">Course explorer</h1>
+          <div class="scope">
+            <span role="status" id="results-count">Loading course reports…</span
+            ><button id="reset" hidden>Clear filters</button>
+          </div>
+        </div>
+        <button
+          id="export"
+          class="outline"
+          data-icon="download"
+          aria-label="Export CSV"
+          title="Export CSV"
+          disabled
+        >
+          <span>Export CSV</span>
+        </button>
+      </div>
+      <div class="sticky">
+        <div class="search" data-icon="search">
+          <input
+            id="search-input"
+            aria-label="Search by course code or title"
+            placeholder="Search by code or title"
+            autocomplete="off"
           />
-          <button id="clear-search-btn" class="clear-btn" style="display:none;" title="Clear search">&times;</button>
-          <span class="search-shortcut-hint">Press <kbd>/</kbd> to search</span>
+          <kbd>/</kbd><button hidden id="clear" data-icon="x" aria-label="Clear search"></button>
         </div>
-
-        <!-- Filter Controls Bar -->
-        <div class="filters-bar">
-          <div class="filter-group">
-            <label for="period-select">Current Round View:</label>
-            <select id="period-select">
-              <option value="" disabled selected>Loading rounds...</option>
-            </select>
-          </div>
-
-          <div class="filter-group">
-            <label for="faculty-select">Faculty / School:</label>
-            <select id="faculty-select">
-              <option value="ALL">All Faculties</option>
-            </select>
-          </div>
-
-          <div class="filter-group">
-            <label for="grading-select">Grading Basis:</label>
-            <select id="grading-select">
-              <option value="ALL">All Grading Types</option>
-              <option value="SU">S/U Eligible Only</option>
-              <option value="CSCU">CS/CU (Completed S/U)</option>
-              <option value="GRADED">Standard Letter Graded</option>
-            </select>
-          </div>
-
-          <div class="filter-group">
-            <label for="sem-filter-select">Offered In:</label>
-            <select id="sem-filter-select">
-              <option value="ALL">All Semesters</option>
-              <option value="sem1">Semester 1 Only</option>
-              <option value="sem2">Semester 2 Only</option>
-              <option value="both">Both Semesters</option>
-            </select>
-          </div>
-
-          <div class="filter-group">
-            <label for="sort-select">Sort By:</label>
-            <select id="sort-select">
-              <option value="ratio_desc">Oversubscription Ratio (Highest first)</option>
-              <option value="demand_desc">Total Demand (Highest first)</option>
-              <option value="diff_desc">Quota Shortfall / Deficit (Highest)</option>
-              <option value="vacancy_desc">Total Vacancy (Highest first)</option>
-              <option value="code_asc">Course Code (A - Z)</option>
-            </select>
-          </div>
-
-          <div class="filter-toggle">
-            <label class="switch-label">
-              <input type="checkbox" id="oversubscribed-toggle" />
-              <span class="toggle-track"></span>
-              <span class="toggle-text">Oversubscribed Only (&gt;100%)</span>
-            </label>
-          </div>
+        <div class="period" data-icon="calendar">
+          <select id="period-select" aria-label="Academic year, semester and round">
+            <option>Loading rounds…</option>
+          </select>
+          <button data-open="guide" data-icon="info" title="Round guide" aria-label="Round guide"></button>
         </div>
-
-        <!-- Dynamic Round Context & Priority Guidance Banner -->
-        <div class="round-context-banner" id="round-context-banner">
-          <div class="round-banner-icon" id="round-banner-icon">🔒</div>
-          <div class="round-banner-content">
-            <div class="round-banner-header">
-              <span class="round-banner-title" id="round-banner-title">Round 1: Protected Major Priority</span>
-              <span class="round-banner-badge" id="round-banner-badge">Priority Rules Active</span>
-            </div>
-            <p class="round-banner-desc" id="round-banner-desc">
-              Reserved strictly for Major and Department graduation requirements. Competition ratios shown here reflect only declared majors. <strong>Warning:</strong> Non-major UE demand surges heavily in Round 2.
-            </p>
-          </div>
-        </div>
+      </div>
+      <section class="summary" aria-label="Selected round totals for matching courses">
+        <div><span>Courses in round</span><strong id="total">—</strong></div>
+        <div><span>Oversubscribed</span><strong id="over">—</strong></div>
+        <div><span>Applications</span><strong id="demand">—</strong></div>
+        <div><span>Vacancies</span><strong id="vacancy">—</strong></div>
       </section>
-
-      <!-- Quick Metrics Summary Dashboard -->
-      <section class="stats-overview" id="stats-overview">
-        <div class="stat-card">
-          <span class="stat-label">Total Courses Offered</span>
-          <span class="stat-val" id="stat-total-courses">-</span>
-          <span class="stat-sub" id="stat-period-name">In Selected Round</span>
+      <div class="toolbar">
+        <button class="outline" data-open="filters" data-icon="filter">
+          Filters<span id="filter-count"></span>
+        </button>
+        <label class="toggle"><input type="checkbox" id="oversubscribed-toggle" />Oversubscribed only</label>
+        <div class="sort" data-icon="sort"><select id="sort-select" aria-label="Sort results"></select></div>
+        <div class="seg" role="group" aria-label="Results layout">
+          <button data-layout="list" data-icon="list" title="Table view" aria-label="Table view"></button
+          ><button data-layout="cards" data-icon="grid" title="Card view" aria-label="Card view"></button>
         </div>
-        <div class="stat-card stat-alert">
-          <span class="stat-label">Oversubscribed Courses</span>
-          <span class="stat-val" id="stat-oversubscribed-count">-</span>
-          <span class="stat-sub" id="stat-oversubscribed-pct">- % of round</span>
-        </div>
-        <div class="stat-card">
-          <span class="stat-label">Total Demand</span>
-          <span class="stat-val" id="stat-total-demand">-</span>
-          <span class="stat-sub" id="stat-total-vacancy">vs - Vacancies</span>
-        </div>
-        <div class="stat-card stat-highlight">
-          <span class="stat-label">Most In-Demand Course</span>
-          <span class="stat-val stat-val-sm" id="stat-most-popular">-</span>
-          <span class="stat-sub" id="stat-most-popular-ratio">-</span>
-        </div>
-      </section>
-
-      <!-- Results Header -->
-      <div class="results-header">
-        <h2 id="results-count">Showing courses...</h2>
-        <div class="legend">
-          <span class="legend-item"><span class="dot dot-danger"></span> Oversubscribed (&gt;100%)</span>
-          <span class="legend-item"><span class="dot dot-warning"></span> High Demand (80-100%)</span>
-          <span class="legend-item"><span class="dot dot-success"></span> Vacancy Available (&lt;80%)</span>
-        </div>
+        <button data-open="compare" id="compare-link" data-icon="compare">Compare</button>
       </div>
-
-      <!-- Courses Grid / List -->
-      <div class="courses-grid" id="courses-grid">
-        <div class="loading-spinner">Loading course database...</div>
+      <div id="results" aria-label="Course results"></div>
+      <div class="paging" hidden>
+        <button id="prev-page-btn" class="outline" data-icon="left">Previous</button><span id="page"></span
+        ><button id="next-page-btn" class="outline">Next<span data-icon="right"></span></button>
       </div>
-
-      <!-- Pagination -->
-      <div class="pagination-bar" id="pagination-bar" style="display: none;">
-        <button id="prev-page-btn" class="btn btn-secondary">&larr; Previous</button>
-        <span id="page-indicator">Page 1 of 1</span>
-        <button id="next-page-btn" class="btn btn-secondary">Next &rarr;</button>
-      </div>
+      <footer>
+        <span id="source"></span> Source: NUS CourseReg demand and allocation reports · Independent student
+        project, unaffiliated with NUS.
+      </footer>
+      <div id="tray" hidden></div>
     </main>
-
-    <!-- Detailed Course & Past-Year Comparison Modal -->
-    <div class="modal-backdrop" id="course-modal" style="display: none;">
-      <div class="modal-dialog">
-        <div class="modal-header">
-          <div class="modal-title-group">
-            <div class="modal-tags">
-              <span class="badge" id="modal-faculty">Faculty</span>
-              <span class="badge badge-outline" id="modal-dept">Department</span>
-              <span class="badge" id="modal-sem-offered">Sem 1 Only</span>
-              <span class="badge badge-outline" id="modal-credits" style="display:none;">4 Units</span>
-              <span class="badge badge-su" id="modal-su" style="display:none;">S/U Option</span>
-              <span class="badge badge-cscu" id="modal-cscu" style="display:none;">CS/CU Graded</span>
-            </div>
-            <h2 id="modal-code">CS2040C</h2>
-            <h3 id="modal-title">Data Structures and Algorithms</h3>
-          </div>
-          <button class="modal-close-btn" id="modal-close-btn" title="Close modal">&times;</button>
+    <dialog id="menu" aria-label="Navigation"></dialog>
+    <dialog id="filters" class="sheet" aria-labelledby="filters-heading">
+      <header>
+        <h2 id="filters-heading">Filters</h2>
+        <button data-close data-icon="x" aria-label="Close filters"></button>
+      </header>
+      <form id="filter-form" class="body">
+        <label
+          >Faculty or school<select id="faculty-select" name="faculty">
+            <option value="">All faculties</option>
+          </select></label
+        >
+        <label
+          >Grading basis<select name="grading" id="grading-select">
+            <option value="">All grading types</option>
+            <option value="su">S/U eligible</option>
+            <option value="cscu">CS/CU</option>
+            <option value="graded">Standard letter grades</option>
+          </select></label
+        >
+        <label
+          >Semesters offered<select name="semester" id="sem-filter-select">
+            <option value="">Any semester</option>
+            <option value="sem1">Semester 1 only</option>
+            <option value="sem2">Semester 2 only</option>
+            <option value="both">Both semesters</option>
+          </select></label
+        >
+        <label class="toggle"
+          ><input name="archive" type="checkbox" />Include courses outside this round</label
+        >
+        <div class="row">
+          <button type="reset">Reset</button><button class="primary">Apply filters</button>
         </div>
-
-        <div class="modal-body">
-          <!-- Quick Status Cards for the Selected Round -->
-          <div class="modal-stat-row">
-            <div class="modal-stat-box">
-              <span class="ms-label">Vacancy</span>
-              <span class="ms-val" id="ms-vacancy">-</span>
-            </div>
-            <div class="modal-stat-box">
-              <span class="ms-label">Demand</span>
-              <span class="ms-val" id="ms-demand">-</span>
-            </div>
-            <div class="modal-stat-box">
-              <span class="ms-label">Competition Ratio</span>
-              <span class="ms-val" id="ms-ratio">-</span>
-            </div>
-            <div class="modal-stat-box stat-box-clickable" id="stat-box-quota" title="Click to view CourseReg tie-breaker algorithm">
-              <div class="ms-label-with-action">
-                <span class="ms-label">Quota Exceeded</span>
-                <button type="button" class="info-pill-btn" id="quota-info-btn">Why? ⓘ</button>
-              </div>
-              <span class="ms-val text-danger" id="ms-quota-exceeded">-</span>
-            </div>
-          </div>
-
-          <!-- Dynamic Round Advisory & Priority Warning in Modal -->
-          <div class="modal-round-alert" id="modal-round-alert" style="display: none;">
-            <!-- Injected via JavaScript based on current round view -->
-          </div>
-
-          <!-- Collapsible Tie-Breaker & Allocation Guide -->
-          <div class="tie-breaker-panel" id="tie-breaker-panel" style="display: none;">
-            <div class="tbp-header">
-              <div class="tbp-title">
-                <span>⚖️ Official NUS CourseReg Priority Scoring &amp; Tie-Breakers</span>
-              </div>
-              <button type="button" class="tbp-close-btn" id="tbp-close-btn" title="Close guide" aria-label="Close guide">&times;</button>
-            </div>
-
-            <p class="tbp-intro">
-              When course demand exceeds available places, CourseReg allocates seats using each applicant's <strong>Priority Score</strong>. If scores are tied, <strong>official tie-breakers</strong> determine the final allocation in strict descending order.
-            </p>
-
-            <!-- Priority Score Formula Bar -->
-            <div class="tbp-formula-bar">
-              <span class="formula-label">Official Scoring Rubric:</span>
-              <span class="formula-code">Priority Score = A (Programme) &times; B (Seniority) &times; C (Rank)</span>
-            </div>
-
-            <!-- 3 Scoring Rubrics Grid -->
-            <div class="tbp-tiers-grid">
-              <!-- Category A -->
-              <div class="tbp-tier-card">
-                <div class="tier-badge">Category A</div>
-                <div class="tier-title">Programme Requirements</div>
-                <div class="tbp-sub-note">Descending order of points:</div>
-                <ol class="rubric-list">
-                  <li>UTown / NUSC courses</li>
-                  <li>Major core &amp; Primary Major 1st Specialisation</li>
-                  <li>Primary Major courses</li>
-                  <li>Second Major Specialisation courses</li>
-                  <li>Faculty Requirement courses</li>
-                  <li>Second Major courses</li>
-                  <li>Restricted / Direct Minor courses</li>
-                  <li>Unrestricted Elective (UE) / General Education (GE)</li>
-                </ol>
-              </div>
-
-              <!-- Category B -->
-              <div class="tbp-tier-card">
-                <div class="tier-badge">Category B</div>
-                <div class="tier-title">Student Seniority</div>
-                <div class="tbp-sub-note">Descending order of points:</div>
-                <ol class="rubric-list">
-                  <li><strong>Year 4 / Graduating Year 3</strong> (Highest points)</li>
-                  <li><strong>Year 3</strong></li>
-                  <li><strong>Year 2</strong></li>
-                  <li><strong>Year 1</strong> (Freshmen)</li>
-                </ol>
-                <div class="tbp-card-footnote">Students closer to graduation are awarded higher point multipliers.</div>
-              </div>
-
-              <!-- Category C -->
-              <div class="tbp-tier-card">
-                <div class="tier-badge">Category C</div>
-                <div class="tier-title">Rank Preference of Courses</div>
-                <div class="tbp-sub-note">Descending order of points:</div>
-                <ol class="rubric-list rubric-list-ranks">
-                  <li><strong>Rank 1</strong> (Highest points)</li>
-                  <li><strong>Rank 2</strong></li>
-                  <li><strong>Rank 3</strong></li>
-                  <li><strong>Rank 4</strong></li>
-                  <li><strong>Rank 5</strong></li>
-                  <li><strong>Rank 6</strong></li>
-                  <li><strong>Rank 7</strong></li>
-                  <li><strong>Rank 8</strong> (Lowest points)</li>
-                </ol>
-                <div class="tbp-card-footnote">Rank your highest-priority / high-competition courses at Rank 1.</div>
-              </div>
-            </div>
-
-            <!-- Official Tie-Breakers Section -->
-            <div class="tbp-tiebreakers-section">
-              <div class="tbp-subheading">
-                <span>🎯 Official Undergraduate Tie-Breakers (In Descending Order of Consideration)</span>
-              </div>
-              <p class="tbp-subtext">Evaluated when applicants have the exact same Priority Score (A &times; B &times; C):</p>
-              <div class="tb-steps-list">
-                <div class="tb-step-item">
-                  <span class="tb-step-num">1</span>
-                  <div class="tb-step-info">
-                    <strong>Minimum Workload Shortfall:</strong> Students who have not yet attained their minimum workload are prioritized first.
-                  </div>
-                </div>
-                <div class="tb-step-item">
-                  <span class="tb-step-num">2</span>
-                  <div class="tb-step-info">
-                    <strong>Home Faculty Match:</strong> Student's home faculty is the course host faculty.
-                  </div>
-                </div>
-                <div class="tb-step-item">
-                  <span class="tb-step-num">3</span>
-                  <div class="tb-step-info">
-                    <strong>Carded National Athletes:</strong> Recognized national athletes (w.e.f. Sem 2, AY2022/23).
-                  </div>
-                </div>
-                <div class="tb-step-item">
-                  <span class="tb-step-num">4</span>
-                  <div class="tb-step-info">
-                    <strong>Course Feedback Points:</strong> Earned by submitting module feedback at the end of each semester.
-                  </div>
-                </div>
-                <div class="tb-step-item">
-                  <span class="tb-step-num">5</span>
-                  <div class="tb-step-info">
-                    <strong>Course Planning Exercise (CPEx) Points:</strong> Participation points from prior CPEx rounds (w.e.f. Sem 1, AY2021/22).
-                  </div>
-                </div>
-                <div class="tb-step-item tb-step-ballot">
-                  <span class="tb-step-num">6</span>
-                  <div class="tb-step-info">
-                    <strong>Random Balloting:</strong> Computerized randomized selection (final resort when all criteria above are tied).
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <!-- Key Strategy Takeaways -->
-            <div class="tbp-takeaways-grid">
-              <div class="takeaway-card">
-                <span class="tc-icon">⚠️</span>
-                <div>
-                  <strong>Why UEs / GEs face high Quota Exceeded rates:</strong>
-                  Unrestricted Electives and General Education courses sit at the bottom of Category A (Item 8). A junior bidding for a course as a UE will almost always have a lower Priority Score than majors or minors, regardless of their rank preference.
-                </div>
-              </div>
-              <div class="takeaway-card">
-                <span class="tc-icon">⭐</span>
-                <div>
-                  <strong>Free Tie-Breaker Advantage:</strong>
-                  Always complete Course Feedback and CPEx exercises! If you tie in Priority Score with another student in your cohort, these points secure the seat before random balloting is invoked.
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <!-- Historical Comparison Chart Section -->
-          <div class="comparison-section">
-            <div class="chart-header-controls">
-              <div class="section-title-row" style="margin-bottom: 0;">
-                <h4 id="chart-section-title">Year-over-Year & Round Comparison</h4>
-                <span class="section-subtitle" id="chart-section-sub">Demand and vacancy by academic year</span>
-              </div>
-              <div class="chart-view-toggle" id="chart-view-toggle">
-                <button type="button" class="view-toggle-btn active" id="btn-view-s1">Sem 1 YoY</button>
-                <button type="button" class="view-toggle-btn" id="btn-view-s2">Sem 2 YoY</button>
-                <button type="button" class="view-toggle-btn" id="btn-view-timeline">Timeline (Active)</button>
-              </div>
-            </div>
-
-            <!-- Visual YoY Insight Box -->
-            <div class="yoy-insight-box" id="yoy-insight-box">
-              <!-- Dynamically populated with clear YoY verdict -->
-            </div>
-
-            <div class="chart-container">
-              <canvas id="historicalChart"></canvas>
-            </div>
-          </div>
-
-          <!-- Historical Data Table -->
-          <div class="history-table-section">
-            <h4>Historical Rounds Summary</h4>
-            <div class="table-responsive">
-              <table class="data-table" id="history-summary-table">
-                <thead>
-                  <tr>
-                    <th>Academic Period</th>
-                    <th>Round</th>
-                    <th>Vacancy</th>
-                    <th>Demand</th>
-                    <th>Ratio</th>
-                    <th>Allocated (Main)</th>
-                    <th class="th-with-info" title="Students rejected because class capacity was filled by higher requirement priority or seniority">Quota Exceeded <span class="th-info-badge">ⓘ</span></th>
-                    <th>Clashes / Others</th>
-                  </tr>
-                </thead>
-                <tbody id="history-table-body">
-                  <!-- Dynamic rows -->
-                </tbody>
-              </table>
-            </div>
-          </div>
-
-          <!-- Class-Level Breakdown for Current Selected Round -->
-          <div class="classes-breakdown-section">
-            <div class="section-title-row">
-              <h4>Class Breakdown (<span id="class-breakdown-round-name">Current Round</span>)</h4>
-              <span class="section-subtitle">Detailed allocation statistics per lecture/tutorial class</span>
-            </div>
-            <div class="table-responsive">
-              <table class="data-table" id="classes-table">
-                <thead>
-                  <tr>
-                    <th>Class</th>
-                    <th>Vacancy</th>
-                    <th>Demand</th>
-                    <th>Ratio</th>
-                    <th>Main Alloc</th>
-                    <th>Reserve Alloc</th>
-                    <th class="th-with-info" title="Students rejected because class capacity was filled by higher requirement priority or seniority">Quota Exceeded <span class="th-info-badge">ⓘ</span></th>
-                    <th>Timetable Clash</th>
-                    <th>Workload / Others</th>
-                  </tr>
-                </thead>
-                <tbody id="classes-table-body">
-                  <!-- Dynamic rows -->
-                </tbody>
-              </table>
-            </div>
-          </div>
-
-          <div class="modal-footer-actions">
-            <a id="nusmods-link" href="#" target="_blank" class="btn btn-secondary">
-              View on NUSMods &nearr;
-            </a>
-          </div>
-        </div>
+      </form>
+    </dialog>
+    <dialog id="course-modal" aria-labelledby="modal-code">
+      <header>
+        <h2 id="modal-code"></h2>
+        <button data-close id="modal-close-btn" data-icon="x" aria-label="Close course"></button>
+      </header>
+      <div class="body" id="details"></div>
+    </dialog>
+    <dialog id="compare" aria-labelledby="compare-title">
+      <header>
+        <h2 id="compare-title">Compare courses</h2>
+        <button data-close data-icon="x" aria-label="Close comparison"></button>
+      </header>
+      <div id="comparison" class="body"></div>
+    </dialog>
+    <dialog id="guide" class="sheet" aria-label="Round guide">
+      <header>
+        <h2>Round guide</h2>
+        <button data-close data-icon="x" aria-label="Close"></button>
+      </header>
+      <div class="body prose">
+        <p id="peak"></p>
+        <h3>Round 1 · Programme requirements</h3>
+        <p>
+          Early demand reflects priority registration for programme requirements. Check later rounds if you
+          plan to take a course as an elective.
+        </p>
+        <h3>Round 2 · Wider selection</h3>
+        <p>
+          More students can apply for electives, minors and second majors. Compare applications with the
+          remaining seats.
+        </p>
+        <h3>Round 3 · Final allocation</h3>
+        <p>
+          Small vacancies can produce very high ratios. Check the seat count and the class breakdown before
+          drawing conclusions.
+        </p>
+        <h3>Reading the numbers</h3>
+        <p>
+          Competition divides applications by vacancies. Above 1× means oversubscribed. From 0.8× through 1×
+          indicates high demand. A dash indicates missing data. No seats means the report recorded zero
+          vacancies.
+        </p>
+        <p>
+          The figures are historical snapshots. See the official NUS CourseReg guidance for current
+          eligibility and dates.
+        </p>
+        <button data-open="priority" class="outline">Allocation guide</button>
       </div>
-    </div>
-
-    <!-- Footer -->
-    <footer class="footer">
-      <p>NUS CourseReg Tracker &bull; Data extracted from official NUS CourseReg Demand & Allocation Reports.</p>
-      <p class="disclaimer">Built for students &bull; 100% Vibecoded with &hearts; using Google Antigravity &bull; Not affiliated with NUS.</p>
-    </footer>
-  </div>
-
-  <script src="app.js?v=2.4"></script>
-</body>
+    </dialog>
+    <dialog id="priority" aria-label="Allocation guide">
+      <header>
+        <h2>Allocation guide</h2>
+        <button data-close data-icon="x" aria-label="Close"></button>
+      </header>
+      <div class="body prose">
+        <h3>Priority score</h3>
+        <p>
+          Programme requirements × seniority × course rank. When scores tie, additional criteria determine
+          allocation. A quota rejection differs from a timetable clash or a workload limit.
+        </p>
+        <div class="rubric">
+          <h3>Programme requirements</h3>
+          <ol>
+            <li>UTown or NUSC courses</li>
+            <li>Major core and primary major first specialisation</li>
+            <li>Primary major courses</li>
+            <li>Second major specialisation</li>
+            <li>Faculty requirements</li>
+            <li>Second major courses</li>
+            <li>Restricted or direct minors</li>
+            <li>Unrestricted electives or general education</li>
+          </ol>
+          <h3>Seniority and preference</h3>
+          <p>
+            Graduating students and Year 4 students receive the highest seniority priority, followed by Year
+            3, Year 2 and Year 1. Rank choices from 1 to 8, placing your highest preference first.
+          </p>
+          <h3>Undergraduate tie-breakers in order</h3>
+          <ol>
+            <li>Minimum workload shortfall</li>
+            <li>Home faculty match</li>
+            <li>Carded national athlete status</li>
+            <li>Course feedback points</li>
+            <li>Course Planning Exercise points</li>
+            <li>Random ballot</li>
+          </ol>
+        </div>
+        <p>Check the latest NUS rules for your programme and round.</p>
+      </div>
+    </dialog>
+    <dialog id="install-help" class="sheet" aria-label="Offline access">
+      <header>
+        <h2>Offline access</h2>
+        <button data-close data-icon="x" aria-label="Close"></button>
+      </header>
+      <div class="body prose">
+        <p id="offline-state">Preparing offline access…</p>
+        <p>
+          To install, choose Install app in your browser menu, or Share → Add to Home Screen on iOS. Reopen
+          online for updated reports.
+        </p>
+      </div>
+    </dialog>
+    <div id="notice" role="status"></div>
+  </body>
 </html>
-

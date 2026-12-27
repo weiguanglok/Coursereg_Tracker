@@ -1,1353 +1,640 @@
-// NUS CourseReg Demand & Vacancy Tracker
-// Client-side Application Logic
-
-let coursesData = {};
-let metadata = {};
-let currentPeriodKey = '';
-let activeChart = null;
-let currentPage = 1;
-const ITEMS_PER_PAGE = 24;
-
-// DOM Elements
-const searchInput = document.getElementById('search-input');
-const clearSearchBtn = document.getElementById('clear-search-btn');
-const searchShortcutHint = document.querySelector('.search-shortcut-hint');
-const periodSelect = document.getElementById('period-select');
-const facultySelect = document.getElementById('faculty-select');
-const gradingSelect = document.getElementById('grading-select');
-const semFilterSelect = document.getElementById('sem-filter-select');
-const sortSelect = document.getElementById('sort-select');
-const oversubscribedToggle = document.getElementById('oversubscribed-toggle');
-const coursesGrid = document.getElementById('courses-grid');
-const resultsCount = document.getElementById('results-count');
-const datasetBadge = document.getElementById('dataset-badge');
-const paginationBar = document.getElementById('pagination-bar');
-const prevPageBtn = document.getElementById('prev-page-btn');
-const nextPageBtn = document.getElementById('next-page-btn');
-const pageIndicator = document.getElementById('page-indicator');
-
-// Dynamic Round Context Banner Elements
-const roundContextBanner = document.getElementById('round-context-banner');
-const roundBannerIcon = document.getElementById('round-banner-icon');
-const roundBannerTitle = document.getElementById('round-banner-title');
-const roundBannerBadge = document.getElementById('round-banner-badge');
-const roundBannerDesc = document.getElementById('round-banner-desc');
-
-// Modal Elements
-const courseModal = document.getElementById('course-modal');
-const modalCloseBtn = document.getElementById('modal-close-btn');
-const modalCode = document.getElementById('modal-code');
-const modalTitle = document.getElementById('modal-title');
-const modalFaculty = document.getElementById('modal-faculty');
-const modalDept = document.getElementById('modal-dept');
-const modalSemOffered = document.getElementById('modal-sem-offered');
-const modalCredits = document.getElementById('modal-credits');
-const modalSu = document.getElementById('modal-su');
-const modalCscu = document.getElementById('modal-cscu');
-const nusmodsLink = document.getElementById('nusmods-link');
-const msVacancy = document.getElementById('ms-vacancy');
-const msDemand = document.getElementById('ms-demand');
-const msRatio = document.getElementById('ms-ratio');
-const msQuotaExceeded = document.getElementById('ms-quota-exceeded');
-const statBoxQuota = document.getElementById('stat-box-quota');
-const quotaInfoBtn = document.getElementById('quota-info-btn');
-const modalRoundAlert = document.getElementById('modal-round-alert');
-const tieBreakerPanel = document.getElementById('tie-breaker-panel');
-const tbpCloseBtn = document.getElementById('tbp-close-btn');
-const historyTableBody = document.getElementById('history-table-body');
-const classesTableBody = document.getElementById('classes-table-body');
-const classBreakdownRoundName = document.getElementById('class-breakdown-round-name');
-
-// Theme Mode Elements
-const themeSegBtns = document.querySelectorAll('.theme-seg-btn');
-
-// Chart Mode Controls
-const btnViewS1 = document.getElementById('btn-view-s1');
-const btnViewS2 = document.getElementById('btn-view-s2');
-const btnViewTimeline = document.getElementById('btn-view-timeline');
-const chartSectionSub = document.getElementById('chart-section-sub');
-const yoyInsightBox = document.getElementById('yoy-insight-box');
-let currentChartMode = 's1';
-let currentModalCourse = null;
-
-// Stats Elements
-const statTotalCourses = document.getElementById('stat-total-courses');
-const statPeriodName = document.getElementById('stat-period-name');
-const statOversubscribedCount = document.getElementById('stat-oversubscribed-count');
-const statOversubscribedPct = document.getElementById('stat-oversubscribed-pct');
-const statTotalDemand = document.getElementById('stat-total-demand');
-const statTotalVacancy = document.getElementById('stat-total-vacancy');
-const statMostPopular = document.getElementById('stat-most-popular');
-const statMostPopularRatio = document.getElementById('stat-most-popular-ratio');
-
-// Theme Management (System, Light, Dark)
-function readTheme() {
-  try {
-    return localStorage.getItem('coursereg_theme') || 'system';
-  } catch {
-    return 'system';
-  }
+'use strict';
+const $ = (selector) => document.querySelector(selector);
+const $$ = (selector) => Array.from(document.querySelectorAll(selector));
+const esc = (value) =>
+  String(value ?? '').replace(
+    /[&<>"']/g,
+    (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c],
+  );
+const num = (n) => (n == null ? '—' : n.toLocaleString('en-US'));
+const signed = (n) => (n == null ? '—' : (n > 0 ? '+' : '') + num(n));
+const ay = (year) =>
+  'AY' +
+  year
+    .split('/')
+    .map((y) => y.slice(-2))
+    .join('/');
+const periodLabel = (p) => ay(p.ay) + ' · Sem ' + p.semester + ' · Round ' + p.round;
+const ratio = (r) =>
+  !r
+    ? '—'
+    : !r.vacancy
+      ? 'No seats'
+      : (r.demand / r.vacancy).toFixed(
+          Math.abs(r.demand - r.vacancy) > 0 && Math.abs(r.demand - r.vacancy) / r.vacancy < 0.005 ? 3 : 2,
+        ) + '×';
+const semNames = { both: 'Sem 1 & 2', sem1: 'Sem 1 only', sem2: 'Sem 2 only' };
+const paths = {
+  books: 'M4 4v16M8 4v16M4 7h4M4 17h4M12 4v16M16 5l4 14M16 16l5-1',
+  bookmark: 'M6 4q0-1 1-1h10q1 0 1 1v17l-6-4-6 4z',
+  history: 'M3 4v5h5M3 9a9 9 0 1 1 0 6M12 7v5l3 2',
+  compare: 'M8 3v18M5 6l3-3 3 3M16 21V3M13 18l3 3 3-3',
+  layers: 'M2 7l10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5',
+  info: 'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M12 11v5M12 7.5v.4',
+  external: 'M6 18L18 6M7 6h11v11',
+  github:
+    'M9 22v-4c-4 1-4-2-6-2m12 6v-4c0-1-.3-1.7-1-2 3-.4 6-1.4 6-6 0-1.4-.4-2.5-1.2-3.4.3-1 .3-2-.1-3.5-1.5.1-2.5.6-3.7 1.3a14 14 0 0 0-6 0C8 4 6.5 3 5 3c-.3 1.4-.3 2.5.1 3.5A5 5 0 0 0 4 10c0 4.6 3 5.6 6 6-.7.4-1 1-1 2',
+  download: 'M12 3v12M7 10l5 5 5-5M4 15v5h16v-5',
+  monitor: 'M3 4h18v13H3zM12 17v3M8 20h8',
+  phone: 'M7 2h10q1 0 1 1v18q0 1-1 1H7q-1 0-1-1V3q0-1 1-1M11 19h2',
+  sun: 'M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1',
+  moon: 'M21 13A9 9 0 0 1 11 3a9 9 0 1 0 10 10Z',
+  search: 'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l6 6',
+  calendar: 'M4 5h16v16H4zM4 10h16M8 3v4M16 3v4',
+  filter: 'M3 7h4m4 0h10M3 17h10m4 0h4M7 5h4v4H7zM13 15h4v4h-4z',
+  sort: 'M3 6h12M3 11h9M3 16h6M18 5v15m-3-3 3 3 3-3',
+  list: 'M4 5h16M4 12h16M4 19h16M8 5v14',
+  grid: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
+  menu: 'M3 6h18M3 12h18M3 18h18',
+  x: 'M6 6l12 12M6 18 18 6',
+  left: 'M15 5l-7 7 7 7',
+  right: 'M9 5l7 7-7 7',
+  up: 'M12 19V5M6 11l6-6 6 6',
+  down: 'M12 5v14m-6-6 6 6 6-6',
+  link: 'M10 14l4-4M8 11l-3 3a4 4 0 0 0 6 6l3-3M16 13l3-3a4 4 0 0 0-6-6l-3 3',
+  check: 'M4 12l5 5L20 6',
+  plus: 'M12 5v14M5 12h14',
+};
+function icon(name) {
+  return `<svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${paths[name]}"/></svg>`;
 }
+$$('[data-icon]').forEach((el) => el.insertAdjacentHTML('afterbegin', icon(el.dataset.icon)));
 
-function initTheme() {
-  const savedTheme = readTheme();
-  applyTheme(savedTheme, false);
-
-  themeSegBtns.forEach(btn => {
-    btn.addEventListener('click', () => {
-      const themeVal = btn.dataset.themeVal;
-      applyTheme(themeVal, true);
-    });
-  });
-
-  // Listen for real-time OS preference changes
-  if (window.matchMedia) {
-    const darkQuery = window.matchMedia('(prefers-color-scheme: dark)');
-    const handleOsThemeChange = () => {
-      const currentSetting = document.documentElement.getAttribute('data-theme-setting');
-      if (currentSetting === 'system') {
-        applyTheme('system', false);
-      }
+const mobile = matchMedia('(max-width: 760px)');
+const narrow = matchMedia('(max-width: 980px)');
+const systemDark = matchMedia('(prefers-color-scheme: dark)');
+const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+let motion = false;
+if (window.gsap)
+  gsap.matchMedia().add('(prefers-reduced-motion: no-preference)', () => {
+    motion = true;
+    return () => {
+      motion = false;
     };
-    if (darkQuery.addEventListener) {
-      darkQuery.addEventListener('change', handleOsThemeChange);
-    } else if (darkQuery.addListener) {
-      darkQuery.addListener(handleOsThemeChange);
-    }
-  }
-}
-
-function applyTheme(themeSetting, persist = true) {
-  if (persist) {
-    try {
-      localStorage.setItem('coursereg_theme', themeSetting);
-    } catch (e) {}
-  }
-
-  const prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
-  const effectiveTheme = themeSetting === 'system' ? (prefersDark ? 'dark' : 'light') : themeSetting;
-
-  document.documentElement.setAttribute('data-theme', effectiveTheme);
-  document.documentElement.setAttribute('data-theme-setting', themeSetting);
-
-  themeSegBtns.forEach(btn => {
-    btn.classList.toggle('active', btn.dataset.themeVal === themeSetting);
   });
-
-  // If a modal chart is currently visible, redraw it with appropriate dark/light colors
-  if (activeChart && currentModalCourse && courseModal && courseModal.style.display !== 'none') {
-    renderHistoricalChart(currentModalCourse);
-  }
+function enter(el, seconds = 0.18, distance = 10) {
+  if (motion)
+    gsap.fromTo(
+      el,
+      { autoAlpha: 0, y: distance, scale: el.id === 'compare' ? 0.98 : 1 },
+      {
+        autoAlpha: 1,
+        y: 0,
+        scale: 1,
+        ease: 'power1.out',
+        duration: seconds,
+        overwrite: 'auto',
+        clearProps: 'transform,opacity,visibility',
+      },
+    );
 }
-
-// Initialize Application
-async function init() {
-  initTheme();
+function pulse(el) {
+  if (motion && el)
+    gsap.fromTo(el, { scale: 0.9 }, { scale: 1, duration: 0.12, overwrite: 'auto', clearProps: 'transform' });
+}
+function read(key, fallback) {
   try {
-    // Load metadata and course dataset
-    const [metaRes, dataRes] = await Promise.all([
-      fetch('data/metadata.json'),
-      fetch('data/coursereg_data.json')
-    ]);
-
-    if (!metaRes.ok || !dataRes.ok) {
-      throw new Error(`Failed to load dataset files (${metaRes.status}, ${dataRes.status})`);
-    }
-
-    metadata = await metaRes.json();
-    coursesData = await dataRes.json();
-
-    // Pre-calculate uppercase titles for zero-overhead search filtering
-    for (const [code, course] of Object.entries(coursesData)) {
-      // Older JSON files stored rounded ratios. Keep full precision until display.
-      for (const row of Object.values(course.history)) {
-        row.oversubscribed = row.demand > row.vacancy;
-        row.ratio = row.vacancy ? row.demand / row.vacancy : 0;
-      }
-      course._upperTitle = (course.title || '').toUpperCase();
-    }
-
-    setupSelectors();
-    setupEventListeners();
-    applyFiltersAndRender();
-  } catch (err) {
-    console.error('Error loading tracker data:', err);
-    coursesGrid.innerHTML = `
-      <div class="loading-spinner">
-        <p style="color: #ef4444; font-weight: 700; margin-bottom: 0.5rem;">Failed to load CourseReg dataset</p>
-        <p style="font-size: 0.9rem; color: #64748b;">${err.message}</p>
-        <p style="font-size: 0.82rem; color: #94a3b8; margin-top: 1rem;">Please make sure 'parse_reports.py' has completed and generated 'data/coursereg_data.json'.</p>
-      </div>
-    `;
+    return JSON.parse(localStorage.getItem('cr-' + key)) ?? fallback;
+  } catch {
+    return fallback;
   }
 }
-
-// Format competition ratios cleanly without awkward percentages (>100%) or trailing zeros
-function formatRatio(ratio) {
-  if (ratio === null || ratio === undefined || isNaN(ratio)) return '-';
-  if (ratio > 1.0) {
-    if (ratio < 1.005) return `${ratio.toFixed(3)}x`;
-    if (ratio >= 100) return `${Math.round(ratio)}x`;
-    if (ratio >= 10) return `${ratio.toFixed(1)}x`;
-    return `${ratio.toFixed(2)}x`;
-  }
-  return `${Math.round(ratio * 100)}%`;
-}
-
-// Setup Dropdowns and Metadata
-function setupSelectors() {
-  const periods = metadata.periods || [];
-  periodSelect.innerHTML = '';
-
-  // Reverse so newest period is first
-  [...periods].reverse().forEach((p, idx) => {
-    const opt = document.createElement('option');
-    opt.value = p.key;
-    opt.textContent = p.label;
-    if (idx === 0) {
-      opt.selected = true;
-      currentPeriodKey = p.key;
-    }
-    periodSelect.appendChild(opt);
-  });
-
-  // Populate faculties
-  facultySelect.innerHTML = '<option value="ALL">All Faculties / Schools</option>';
-  (metadata.faculties || []).forEach(fac => {
-    if (!fac) return;
-    const opt = document.createElement('option');
-    opt.value = fac;
-    opt.textContent = fac;
-    facultySelect.appendChild(opt);
-  });
-
-  // Header badge
-  const numCourses = Object.keys(coursesData).length;
-  datasetBadge.textContent = `${numCourses.toLocaleString()} Courses Indexed`;
-
-  // Update dynamic round context guidance
-  updateRoundContextBanner(currentPeriodKey);
-}
-
-// Dynamic Round Context Guidance Banner
-function updateRoundContextBanner(periodKey) {
-  if (!roundContextBanner) return;
-
-  const currentPeriodMeta = (metadata.periods || []).find(p => p.key === periodKey);
-  const roundNum = currentPeriodMeta ? currentPeriodMeta.round : (periodKey.includes('_R2') ? 2 : (periodKey.includes('_R3') ? 3 : 1));
-  const semNum = currentPeriodMeta ? currentPeriodMeta.semester : (periodKey.includes('_S2_') ? 2 : 1);
-  const ayStr = currentPeriodMeta ? currentPeriodMeta.ay : '';
-
-  roundContextBanner.className = 'round-context-banner';
-
-  if (roundNum === 1) {
-    roundContextBanner.classList.add('banner-r1');
-    if (roundBannerIcon) roundBannerIcon.textContent = '🔒';
-    if (roundBannerTitle) roundBannerTitle.textContent = `Round 1: Protected Major Priority (${ayStr} Sem ${semNum})`;
-    if (roundBannerBadge) roundBannerBadge.textContent = 'Protected Major Priority';
-    if (roundBannerDesc) {
-      roundBannerDesc.innerHTML = `
-        <strong>Protected Round:</strong> Quotas in this round are strictly reserved for Major and Department graduation requirements. Ratios shown here reflect only declared majors. <strong>Warning for UE / Minor seekers:</strong> Competition may appear deceptively low now — demand spikes heavily in Round 2 when Unrestricted Electives (UE) open up!
-      `;
-    }
-  } else if (roundNum === 2) {
-    roundContextBanner.classList.add('banner-r2');
-    if (roundBannerIcon) roundBannerIcon.textContent = '🌐';
-    if (roundBannerTitle) roundBannerTitle.textContent = `Round 2: Minors, Second Majors & UEs Open (${ayStr} Sem ${semNum})`;
-    if (roundBannerBadge) roundBannerBadge.textContent = 'UE & Cross-Faculty Open';
-    if (roundBannerDesc) {
-      roundBannerDesc.innerHTML = `
-        <strong>Open Elective Round:</strong> Second Majors, Minors, and Unrestricted Elective (UE) applications are unlocked across all faculties. This is the peak competition round for popular General Education (GE) and high-demand introductory modules.
-      `;
-    }
-  } else {
-    roundContextBanner.classList.add('banner-r3');
-    if (roundBannerIcon) roundBannerIcon.textContent = '⚡';
-    if (roundBannerTitle) roundBannerTitle.textContent = `Round 3: Final Vacancies, Appeals & Overloading (${ayStr} Sem ${semNum})`;
-    if (roundBannerBadge) roundBannerBadge.textContent = 'Final Allocation Round';
-    if (roundBannerDesc) {
-      roundBannerDesc.innerHTML = `
-        <strong>Final Registration Round:</strong> All students can snap up leftover vacancies, drop unwanted modules, and submit workload overload waiver appeals. Remaining capacity is tightly constrained for popular modules.
-      `;
-    }
+function save(key, value) {
+  try {
+    localStorage.setItem('cr-' + key, JSON.stringify(value));
+    return true;
+  } catch {
+    return false;
   }
 }
-
-// Setup Event Listeners
-function setupEventListeners() {
-  let searchDebounceTimer = null;
-
-  searchInput.addEventListener('input', () => {
-    const hasVal = Boolean(searchInput.value);
-    clearSearchBtn.style.display = hasVal ? 'block' : 'none';
-    if (searchShortcutHint) {
-      searchShortcutHint.style.display = hasVal ? 'none' : 'block';
-    }
-    clearTimeout(searchDebounceTimer);
-    searchDebounceTimer = setTimeout(() => {
-      currentPage = 1;
-      applyFiltersAndRender();
-    }, 70);
-  });
-
-  clearSearchBtn.addEventListener('click', () => {
-    clearTimeout(searchDebounceTimer);
-    searchInput.value = '';
-    clearSearchBtn.style.display = 'none';
-    if (searchShortcutHint) {
-      searchShortcutHint.style.display = 'block';
-    }
-    searchInput.focus();
-    currentPage = 1;
-    applyFiltersAndRender();
-  });
-
-  periodSelect.addEventListener('change', (e) => {
-    currentPeriodKey = e.target.value;
-    updateRoundContextBanner(currentPeriodKey);
-    currentPage = 1;
-    applyFiltersAndRender();
-  });
-
-  facultySelect.addEventListener('change', () => {
-    currentPage = 1;
-    applyFiltersAndRender();
-  });
-
-  gradingSelect.addEventListener('change', () => {
-    currentPage = 1;
-    applyFiltersAndRender();
-  });
-
-  if (semFilterSelect) {
-    semFilterSelect.addEventListener('change', () => {
-      currentPage = 1;
-      applyFiltersAndRender();
-    });
-  }
-
-  if (btnViewS1) {
-    btnViewS1.addEventListener('click', () => {
-      currentChartMode = 's1';
-      btnViewS1.classList.add('active');
-      if (btnViewS2) btnViewS2.classList.remove('active');
-      if (btnViewTimeline) btnViewTimeline.classList.remove('active');
-      if (currentModalCourse) renderHistoricalChart(currentModalCourse);
-    });
-  }
-
-  if (btnViewS2) {
-    btnViewS2.addEventListener('click', () => {
-      currentChartMode = 's2';
-      btnViewS2.classList.add('active');
-      if (btnViewS1) btnViewS1.classList.remove('active');
-      if (btnViewTimeline) btnViewTimeline.classList.remove('active');
-      if (currentModalCourse) renderHistoricalChart(currentModalCourse);
-    });
-  }
-
-  if (btnViewTimeline) {
-    btnViewTimeline.addEventListener('click', () => {
-      currentChartMode = 'timeline';
-      btnViewTimeline.classList.add('active');
-      if (btnViewS1) btnViewS1.classList.remove('active');
-      if (btnViewS2) btnViewS2.classList.remove('active');
-      if (currentModalCourse) renderHistoricalChart(currentModalCourse);
-    });
-  }
-
-  sortSelect.addEventListener('change', () => {
-    currentPage = 1;
-    applyFiltersAndRender();
-  });
-
-  oversubscribedToggle.addEventListener('change', () => {
-    currentPage = 1;
-    applyFiltersAndRender();
-  });
-
-  // Keyboard shortcut '/'
-  window.addEventListener('keydown', (e) => {
-    if (e.key === '/' && document.activeElement !== searchInput) {
-      e.preventDefault();
-      searchInput.focus();
-      searchInput.select();
-    }
-    if (e.key === 'Escape' && courseModal.style.display !== 'none') {
-      closeModal();
-    }
-  });
-
-  // Modal close
-  modalCloseBtn.addEventListener('click', closeModal);
-  courseModal.addEventListener('click', (e) => {
-    if (e.target === courseModal) closeModal();
-  });
-
-  // Tie-breaker explanation toggle
-  if (quotaInfoBtn && tieBreakerPanel) {
-    quotaInfoBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      const isHidden = tieBreakerPanel.style.display === 'none';
-      tieBreakerPanel.style.display = isHidden ? 'block' : 'none';
-      if (isHidden) {
-        tieBreakerPanel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-      }
-    });
-  }
-
-  if (statBoxQuota && tieBreakerPanel) {
-    statBoxQuota.addEventListener('click', () => {
-      const isHidden = tieBreakerPanel.style.display === 'none';
-      tieBreakerPanel.style.display = isHidden ? 'block' : 'none';
-      if (isHidden) {
-        tieBreakerPanel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-      }
-    });
-  }
-
-  if (tbpCloseBtn && tieBreakerPanel) {
-    tbpCloseBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      tieBreakerPanel.style.display = 'none';
-    });
-  }
-
-  // Delegated click for table header info badges
-  courseModal.addEventListener('click', (e) => {
-    if (e.target.closest('.th-with-info') && tieBreakerPanel) {
-      tieBreakerPanel.style.display = 'block';
-      tieBreakerPanel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-    }
-  });
-
-  // Pagination
-  prevPageBtn.addEventListener('click', () => {
-    if (currentPage > 1) {
-      currentPage--;
-      renderCurrentPage();
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    }
-  });
-
-  nextPageBtn.addEventListener('click', () => {
-    const totalPages = Math.ceil(filteredCourses.length / ITEMS_PER_PAGE);
-    if (currentPage < totalPages) {
-      currentPage++;
-      renderCurrentPage();
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    }
-  });
+let theme = document.documentElement.dataset.theme || 'system';
+function applyTheme() {
+  document.documentElement.dataset.theme =
+    theme === 'system' ? (systemDark.matches ? 'dark' : 'light') : theme;
+  $$('[data-theme-val]').forEach((el) => el.setAttribute('aria-pressed', el.dataset.themeVal === theme));
 }
-
-// Global state of filtered courses
-let filteredCourses = [];
-
-// Filter, Sort, and Calculate Overview
-function applyFiltersAndRender() {
-  const query = searchInput.value.trim().toUpperCase();
-  const selectedFaculty = facultySelect.value;
-  const selectedGrading = gradingSelect ? gradingSelect.value : 'ALL';
-  const selectedSem = semFilterSelect ? semFilterSelect.value : 'ALL';
-  const oversubscribedOnly = oversubscribedToggle.checked;
-  const sortMode = sortSelect.value;
-
-  const currentPeriodMeta = (metadata.periods || []).find(p => p.key === currentPeriodKey);
-  const periodLabel = currentPeriodMeta ? currentPeriodMeta.label : currentPeriodKey;
-
-  // Filter courses
-  filteredCourses = [];
-  let filteredRoundCoursesOffered = 0;
-  let filteredTotalVac = 0;
-  let filteredTotalDem = 0;
-  let filteredOversubscribed = 0;
-  let filteredMaxRatioCourse = null;
-  let filteredMaxRatio = -1;
-
-  for (const [code, course] of Object.entries(coursesData)) {
-    const curRound = course.history[currentPeriodKey];
-
-    // Match Query
-    if (query) {
-      const matchCode = code.includes(query);
-      const matchTitle = (course._upperTitle || (course.title ? course.title.toUpperCase() : '')).includes(query);
-      if (!matchCode && !matchTitle) continue;
-    }
-
-    // Match Faculty
-    if (selectedFaculty !== 'ALL') {
-      if (course.faculty !== selectedFaculty) continue;
-    }
-
-    // Match Grading Basis
-    if (selectedGrading === 'SU' && !course.su) continue;
-    if (selectedGrading === 'CSCU' && !course.cscu) continue;
-    if (selectedGrading === 'GRADED' && course.cscu) continue;
-
-    // Match Semester Offering
-    if (selectedSem !== 'ALL') {
-      if (course.sem_offered !== selectedSem) continue;
-    }
-
-    // Match Oversubscribed Only
-    if (oversubscribedOnly) {
-      if (!curRound || !curRound.oversubscribed) continue;
-    }
-
-    // Accumulate metrics for courses matching this search/filter in the active round
-    if (curRound) {
-      filteredRoundCoursesOffered++;
-      filteredTotalVac += curRound.vacancy;
-      filteredTotalDem += curRound.demand;
-      if (curRound.oversubscribed) {
-        filteredOversubscribed++;
-      }
-      if (curRound.vacancy > 0 && curRound.demand > 0 && curRound.ratio > filteredMaxRatio) {
-        filteredMaxRatio = curRound.ratio;
-        filteredMaxRatioCourse = {
-          code,
-          ratio: curRound.ratio,
-          title: course.title,
-          demand: curRound.demand,
-          vacancy: curRound.vacancy
-        };
-      }
-    }
-
-    filteredCourses.push({
-      code,
-      course,
-      curRound
-    });
-  }
-
-  // Update Overview Dashboard Stats based on active search & filters
-  statTotalCourses.textContent = filteredRoundCoursesOffered.toLocaleString();
-  
-  // Dynamic subtitle for filter context
-  if (query) {
-    statPeriodName.textContent = `Matching "${query}" in ${periodLabel}`;
-  } else if (selectedFaculty !== 'ALL') {
-    statPeriodName.textContent = `${selectedFaculty} in ${periodLabel}`;
-  } else {
-    statPeriodName.textContent = periodLabel;
-  }
-
-  statOversubscribedCount.textContent = filteredOversubscribed.toLocaleString();
-  statOversubscribedPct.textContent = filteredRoundCoursesOffered > 0
-    ? `${((filteredOversubscribed / filteredRoundCoursesOffered) * 100).toFixed(1)}% of search`
-    : '0% of search';
-    
-  statTotalDemand.textContent = filteredTotalDem.toLocaleString();
-  statTotalVacancy.textContent = `vs ${filteredTotalVac.toLocaleString()} Vacancies`;
-
-  if (filteredMaxRatioCourse) {
-    statMostPopular.textContent = filteredMaxRatioCourse.code;
-    const appsText = filteredMaxRatioCourse.demand === 1 ? '1 application' : `${filteredMaxRatioCourse.demand} apps`;
-    const seatsText = filteredMaxRatioCourse.vacancy === 1 ? '1 seat' : `${filteredMaxRatioCourse.vacancy} seats`;
-    if (filteredMaxRatioCourse.ratio > 1.0) {
-      statMostPopularRatio.textContent = `${formatRatio(filteredMaxRatioCourse.ratio)} Oversubscribed • ${appsText} for ${seatsText}`;
-    } else {
-      const pct = Math.round(filteredMaxRatioCourse.ratio * 100);
-      statMostPopularRatio.textContent = `${pct}% Demand • ${appsText} for ${seatsText}`;
-    }
-  } else {
-    statMostPopular.textContent = 'None';
-    statMostPopularRatio.textContent = '-';
-  }
-
-  // Sort filtered courses
-  filteredCourses.sort((a, b) => {
-    const ra = a.curRound;
-    const rb = b.curRound;
-
-    if (sortMode === 'code_asc') {
-      return a.code < b.code ? -1 : (a.code > b.code ? 1 : 0);
-    }
-
-    // If one isn't offered in current round, sink to bottom
-    if (!ra && !rb) return a.code < b.code ? -1 : (a.code > b.code ? 1 : 0);
-    if (!ra) return 1;
-    if (!rb) return -1;
-
-    switch (sortMode) {
-      case 'ratio_desc':
-        // If either has 0 vacancies, sink below genuine ratios
-        if (ra.vacancy === 0 && rb.vacancy === 0) return rb.demand - ra.demand;
-        if (ra.vacancy === 0) return 1;
-        if (rb.vacancy === 0) return -1;
-        return rb.ratio - ra.ratio;
-      case 'demand_desc':
-        return rb.demand - ra.demand;
-      case 'diff_desc':
-        return rb.diff - ra.diff;
-      case 'vacancy_desc':
-        return rb.vacancy - ra.vacancy;
-      default:
-        return rb.ratio - ra.ratio;
-    }
-  });
-
-  renderCurrentPage();
+applyTheme();
+systemDark.onchange = () => {
+  applyTheme();
+  if ($('#course-modal').open) drawChart();
+};
+let db = {},
+  periods = [],
+  current,
+  scope = 'explore',
+  page = 1,
+  matched = [],
+  filters = {},
+  comparison = [],
+  saved = [],
+  recent = [];
+const pageSize = 24;
+const search = $('#search-input'),
+  period = $('#period-select'),
+  sort = $('#sort-select'),
+  only = $('#oversubscribed-toggle');
+const form = $('#filter-form'),
+  results = $('#results'),
+  tray = $('#tray');
+let layoutChoice = read('layout', 'list');
+const layout = () => (mobile.matches ? 'cards' : layoutChoice);
+const titles = { explore: 'Course explorer', saved: 'Saved courses', recent: 'Recently viewed' };
+const sortNames = {
+  ratio_desc: 'Highest ratio',
+  demand_desc: 'Most demand',
+  vacancy_desc: 'Most seats',
+  diff_desc: 'Largest gap',
+  code_asc: 'Course A–Z',
+  delta_desc: 'YoY change ↓',
+  recent_desc: 'Newest first',
+  ratio_asc: 'Lowest ratio',
+  demand_asc: 'Least demand',
+  vacancy_asc: 'Fewest seats',
+  diff_asc: 'Most spare seats',
+  code_desc: 'Course Z–A',
+  delta_asc: 'YoY change ↑',
+};
+function setSort() {
+  sort.replaceChildren();
+  for (const [value, label] of Object.entries(sortNames))
+    if (!value.startsWith('recent') || scope === 'recent') sort.add(new Option(label, value));
+  sort.value = scope === 'recent' ? 'recent_desc' : 'ratio_desc';
 }
-
-// Render the Paginated List of Courses
-function renderCurrentPage() {
-  const total = filteredCourses.length;
-  resultsCount.textContent = `Found ${total.toLocaleString()} course${total === 1 ? '' : 's'}`;
-
-  if (total === 0) {
-    coursesGrid.innerHTML = `
-      <div class="loading-spinner">
-        <p style="font-weight: 600; color: #475569; font-size: 1.1rem; margin-bottom: 0.35rem;">No courses found</p>
-        <p style="font-size: 0.85rem; color: #94a3b8;">Try adjusting your search term, faculty filter, or round view.</p>
-      </div>
-    `;
-    paginationBar.style.display = 'none';
-    return;
-  }
-
-  const totalPages = Math.ceil(total / ITEMS_PER_PAGE);
-  if (currentPage > totalPages) currentPage = totalPages;
-  if (currentPage < 1) currentPage = 1;
-
-  const startIndex = (currentPage - 1) * ITEMS_PER_PAGE;
-  const endIndex = Math.min(startIndex + ITEMS_PER_PAGE, total);
-  const pageItems = filteredCourses.slice(startIndex, endIndex);
-
-  // Batch DOM nodes using DocumentFragment to prevent repeated layout reflows
-  const fragment = document.createDocumentFragment();
-  pageItems.forEach(({ code, course, curRound }) => {
-    const card = createCourseCard(code, course, curRound);
-    fragment.appendChild(card);
-  });
-  coursesGrid.innerHTML = '';
-  coursesGrid.appendChild(fragment);
-
-  // Update Pagination Controls
-  if (totalPages > 1) {
-    paginationBar.style.display = 'flex';
-    pageIndicator.textContent = `Page ${currentPage} of ${totalPages}`;
-    prevPageBtn.disabled = currentPage === 1;
-    nextPageBtn.disabled = currentPage === totalPages;
-  } else {
-    paginationBar.style.display = 'none';
-  }
+function previous(course, p) {
+  const [a, b] = p.ay.split('/');
+  return course.history[`${a - 1}/${b - 1}_S${p.semester}_R${p.round}`];
 }
-
-// Create Course Card DOM Element
-function createCourseCard(code, course, curRound) {
-  const card = document.createElement('div');
-  card.className = 'course-card';
-
-  // Calculate Past Year comparison
-  const pastYearComparison = getPastYearComparison(course, currentPeriodKey);
-
-  // Badge determination
-  let badgeHtml = '';
-  let vacancyVal = '-';
-  let demandVal = '-';
-  let ratioPct = '-';
-  let ratioClass = '';
-
-  if (curRound) {
-    vacancyVal = curRound.vacancy.toLocaleString();
-    demandVal = curRound.demand.toLocaleString();
-
-    if (curRound.vacancy === 0) {
-      if (curRound.demand > 0) {
-        badgeHtml = `<span class="badge badge-oversubscribed">0 Seats (+${curRound.demand} Demand)</span>`;
-        ratioPct = '0 Seats';
-        ratioClass = 'val-danger';
-      } else {
-        badgeHtml = `<span class="badge badge-outline">0 Vacancy</span>`;
-        ratioPct = '-';
-      }
-    } else {
-      const shortfall = curRound.demand - curRound.vacancy;
-
-      if (curRound.demand > curRound.vacancy) {
-        badgeHtml = `<span class="badge badge-oversubscribed">+${shortfall} Shortfall</span>`;
-        ratioPct = formatRatio(curRound.ratio);
-        ratioClass = 'val-danger';
-      } else if (curRound.ratio >= 0.8) {
-        const pct = Math.round(curRound.ratio * 100);
-        badgeHtml = `<span class="badge badge-warning">High Demand (${pct}%)</span>`;
-        ratioPct = `${pct}%`;
-      } else {
-        badgeHtml = `<span class="badge badge-available">Seats Available</span>`;
-        ratioPct = `${Math.round(curRound.ratio * 100)}%`;
-      }
-    }
-  } else {
-    badgeHtml = `<span class="badge badge-outline">Not offered this round</span>`;
-  }
-
-  // Past year mini comparison text
-  let pyHtml = '';
-  if (pastYearComparison) {
-    const diffDemand = pastYearComparison.demandDiff;
-    const percent = pastYearComparison.pctChange === null ? '' : ` (${pastYearComparison.pctChange}%)`;
-    const diffPctStr = `${diffDemand > 0 ? '+' : ''}${diffDemand}${percent}`;
-    const trendClass = diffDemand > 0 ? 'trend-up' : (diffDemand < 0 ? 'trend-down' : '');
-    pyHtml = `
-      <div class="card-past-year">
-        <span class="py-tag">vs Past Year (${pastYearComparison.label}):</span>
-        <span class="py-val ${trendClass}">Demand ${diffPctStr}</span>
-      </div>
-    `;
-  } else {
-    pyHtml = `
-      <div class="card-past-year">
-        <span class="py-tag">Historical data:</span>
-        <span class="py-val">${Object.keys(course.history).length} round(s) recorded</span>
-      </div>
-    `;
-  }
-
-  let semBadge = '';
-  if (course.sem_offered === 'sem1') {
-    semBadge = '<span class="badge badge-sem1" title="Offered in Semester 1 Only">Sem 1 Only</span>';
-  } else if (course.sem_offered === 'sem2') {
-    semBadge = '<span class="badge badge-sem2" title="Offered in Semester 2 Only">Sem 2 Only</span>';
-  } else if (course.sem_offered === 'both') {
-    semBadge = '<span class="badge badge-both" title="Offered in Both Semesters">Sem 1 & 2</span>';
-  }
-
-  card.innerHTML = `
-    <div class="course-card-top">
-      <div class="course-header-line">
-        <div style="display:flex; align-items:center; gap:0.4rem; flex-wrap:wrap;">
-          <span class="course-code">${code}</span>
-          ${semBadge}
-          ${course.su ? '<span class="badge badge-su" title="S/U Option Available">S/U</span>' : ''}
-          ${course.cscu ? '<span class="badge badge-cscu" title="CS/CU (Completed Satisfactory/Unsatisfactory)">CS/CU</span>' : ''}
-        </div>
-        ${badgeHtml}
-      </div>
-      <h3 class="course-title">${course.title || 'Untitled Course'}</h3>
-      <div class="course-fac-dept">${course.faculty || 'NUS'}${course.dept ? ' &bull; ' + course.dept : ''}${course.credits ? ' &bull; ' + course.credits + ' Units' : ''}</div>
-    </div>
-
-    <div>
-      <div class="card-metrics">
-        <div class="card-metric-col">
-          <span class="cm-label">Vacancy</span>
-          <span class="cm-val">${vacancyVal}</span>
-        </div>
-        <div class="card-metric-col">
-          <span class="cm-label">Demand</span>
-          <span class="cm-val ${ratioClass}">${demandVal}</span>
-        </div>
-        <div class="card-metric-col">
-          <span class="cm-label">Competition</span>
-          <span class="cm-val ${ratioClass}">${ratioPct}</span>
-        </div>
-      </div>
-      ${pyHtml}
-    </div>
-  `;
-
-  card.addEventListener('click', () => openCourseModal(code));
-  return card;
+function demandChange(c, r) {
+  const prev = r && previous(c, r);
+  return prev ? r.demand - prev.demand : null;
 }
-
-// Find past year equivalent round (e.g. AY26/27 Sem 1 Round 1 -> AY25/26 Sem 1 Round 1)
-function getPastYearComparison(course, currentKey) {
-  if (!currentKey) return null;
-  const parts = currentKey.split('_'); // [AY2026/2027, S1, R1]
-  if (parts.length < 3) return null;
-
-  const currentAy = parts[0]; // AY2026/2027
-  const sem = parts[1]; // S1
-  const round = parts[2]; // R1
-
-  // Extract years
-  const match = currentAy.match(/(\d{4})\/(\d{4})/);
-  if (!match) return null;
-
-  const y1 = parseInt(match[1]) - 1;
-  const y2 = parseInt(match[2]) - 1;
-  const pastAyKey = `${y1}/${y2}_${sem}_${round}`;
-
-  const curData = course.history[currentKey];
-  const pastData = course.history[pastAyKey];
-
-  if (!curData || !pastData) return null;
-
-  const demandDiff = curData.demand - pastData.demand;
-  const pctChange = pastData.demand > 0 ? Math.round((demandDiff / pastData.demand) * 100) : null;
-
+function rowFor(c) {
+  const r = c.history[current.key];
   return {
-    pastKey: pastAyKey,
-    label: `AY${String(y1).slice(2)}/${String(y2).slice(2)} ${sem} ${round}`,
-    pastDemand: pastData.demand,
-    pastVacancy: pastData.vacancy,
-    pastRatio: pastData.ratio,
-    demandDiff,
-    pctChange
+    c,
+    r,
+    code: c.code,
+    ratio: r?.vacancy ? r.demand / r.vacancy : null,
+    demand: r?.demand,
+    vacancy: r?.vacancy,
+    diff: r?.diff,
+    delta: demandChange(c, r),
   };
 }
-
-// Open Detailed Course Modal
-function openCourseModal(code) {
-  const course = coursesData[code];
-  if (!course) return;
-  currentModalCourse = course;
-
-  modalCode.textContent = code;
-  modalTitle.textContent = course.title || 'Course Details';
-  modalFaculty.textContent = course.faculty || 'NUS';
-  modalDept.textContent = course.dept || 'General';
-
-  if (course.credits) {
-    modalCredits.textContent = `${course.credits} Units`;
-    modalCredits.style.display = 'inline-flex';
-  } else {
-    modalCredits.style.display = 'none';
-  }
-  modalSu.style.display = course.su ? 'inline-flex' : 'none';
-  modalCscu.style.display = course.cscu ? 'inline-flex' : 'none';
-  nusmodsLink.href = `https://nusmods.com/courses/${encodeURIComponent(code)}`;
-
-  // Semester offering badge in modal
-  if (modalSemOffered) {
-    if (course.sem_offered === 'sem1') {
-      modalSemOffered.className = 'badge badge-sem1';
-      modalSemOffered.textContent = 'Offered: Sem 1 Only';
-    } else if (course.sem_offered === 'sem2') {
-      modalSemOffered.className = 'badge badge-sem2';
-      modalSemOffered.textContent = 'Offered: Sem 2 Only';
-    } else {
-      modalSemOffered.className = 'badge badge-both';
-      modalSemOffered.textContent = 'Offered: Sem 1 & Sem 2';
-    }
-  }
-
-  // Configure chart toggle buttons & active mode based on semester offering
-  if (btnViewS1 && btnViewS2 && btnViewTimeline) {
-    if (course.sem_offered === 'sem1') {
-      btnViewS1.style.display = 'inline-block';
-      btnViewS2.style.display = 'none'; // Hide Sem 2 since not offered
-      btnViewTimeline.style.display = 'inline-block';
-      currentChartMode = 's1';
-      btnViewS1.classList.add('active');
-      btnViewS2.classList.remove('active');
-      btnViewTimeline.classList.remove('active');
-    } else if (course.sem_offered === 'sem2') {
-      btnViewS1.style.display = 'none'; // Hide Sem 1 since not offered
-      btnViewS2.style.display = 'inline-block';
-      btnViewTimeline.style.display = 'inline-block';
-      currentChartMode = 's2';
-      btnViewS2.classList.add('active');
-      btnViewS1.classList.remove('active');
-      btnViewTimeline.classList.remove('active');
-    } else {
-      btnViewS1.style.display = 'inline-block';
-      btnViewS2.style.display = 'inline-block';
-      btnViewTimeline.style.display = 'inline-block';
-      // Default to the semester of the current selected round
-      currentChartMode = currentPeriodKey.includes('_S2_') ? 's2' : 's1';
-      if (currentChartMode === 's1') {
-        btnViewS1.classList.add('active');
-        btnViewS2.classList.remove('active');
-      } else {
-        btnViewS2.classList.add('active');
-        btnViewS1.classList.remove('active');
-      }
-      btnViewTimeline.classList.remove('active');
-    }
-  }
-
-  const curRound = course.history[currentPeriodKey];
-  const currentPeriodMeta = (metadata.periods || []).find(p => p.key === currentPeriodKey);
-  classBreakdownRoundName.textContent = currentPeriodMeta ? currentPeriodMeta.label : currentPeriodKey;
-
-  if (curRound) {
-    msVacancy.textContent = curRound.vacancy.toLocaleString();
-    msDemand.textContent = curRound.demand.toLocaleString();
-    if (curRound.vacancy === 0) {
-      if (curRound.demand > 0) {
-        msRatio.textContent = '0 Seats';
-        msRatio.className = 'ms-val text-danger';
-        msRatio.title = `0 seats available with ${curRound.demand} applications`;
-      } else {
-        msRatio.textContent = '-';
-        msRatio.className = 'ms-val';
-        msRatio.title = '';
-      }
-    } else {
-      const shortfall = curRound.demand - curRound.vacancy;
-      if (curRound.demand > curRound.vacancy) {
-        msRatio.textContent = formatRatio(curRound.ratio);
-        msRatio.className = 'ms-val text-danger';
-        msRatio.title = `${formatRatio(curRound.ratio)} oversubscribed (+${shortfall} shortfall)`;
-      } else {
-        const pct = Math.round(curRound.ratio * 100);
-        msRatio.textContent = `${pct}%`;
-        msRatio.className = 'ms-val';
-        msRatio.title = `${pct}% demand relative to vacancy`;
-      }
-    }
-    msQuotaExceeded.textContent = curRound.unalloc_quota.toLocaleString();
-  } else {
-    msRatio.className = 'ms-val';
-    msRatio.title = '';
-    msVacancy.textContent = 'Not Offered';
-    msDemand.textContent = '-';
-    msRatio.textContent = '-';
-    msQuotaExceeded.textContent = '-';
-  }
-
-  // Reset tie-breaker panel
-  if (tieBreakerPanel) {
-    tieBreakerPanel.style.display = 'none';
-  }
-
-  // Dynamic Round Advisory Alert
-  if (modalRoundAlert) {
-    if (curRound) {
-      const r = curRound.round;
-      if (r === 1) {
-        modalRoundAlert.className = 'modal-round-alert alert-r1';
-        modalRoundAlert.style.display = 'flex';
-        modalRoundAlert.innerHTML = `
-          <div class="modal-round-alert-icon">🔒</div>
-          <div class="modal-round-alert-content">
-            <div class="modal-round-alert-title">Round 1 Protected Major Notice</div>
-            <div>These demand statistics reflect <strong>declared majors and graduation requirements only</strong>. If you are planning to bid for <strong>${code}</strong> as an Unrestricted Elective (UE) or Minor in Round 2, expect competition to rise significantly above what is shown here.</div>
-          </div>
-        `;
-      } else if (r === 2) {
-        modalRoundAlert.className = 'modal-round-alert alert-r2';
-        modalRoundAlert.style.display = 'flex';
-        modalRoundAlert.innerHTML = `
-          <div class="modal-round-alert-icon">🌐</div>
-          <div class="modal-round-alert-content">
-            <div class="modal-round-alert-title">Round 2 Open Electives Active</div>
-            <div>Unrestricted Electives (UE), Second Majors, and Minors are actively participating in this round. For high-demand courses, this is where quota contention typically peaks.</div>
-          </div>
-        `;
-      } else {
-        modalRoundAlert.className = 'modal-round-alert alert-r3';
-        modalRoundAlert.style.display = 'flex';
-        modalRoundAlert.innerHTML = `
-          <div class="modal-round-alert-icon">⚡</div>
-          <div class="modal-round-alert-content">
-            <div class="modal-round-alert-title">Round 3 Final Allocation Round</div>
-            <div>Final round before the semester commences. Allocations depend strictly on leftover vacancies from dropped courses. Quota rejections here indicate full capacities.</div>
-          </div>
-        `;
-      }
-    } else {
-      modalRoundAlert.style.display = 'none';
-    }
-  }
-
-  // Populate History Table (filters out non-offered semesters)
-  populateHistoryTable(course);
-
-  // Populate Class Breakdown Table
-  populateClassesTable(curRound);
-
-  courseModal.style.display = 'flex';
-  document.body.style.overflow = 'hidden';
-  renderHistoricalChart(course);
-}
-
-function closeModal() {
-  courseModal.style.display = 'none';
-  if (tieBreakerPanel) tieBreakerPanel.style.display = 'none';
-  document.body.style.overflow = '';
-}
-
-// Populate History Table
-function populateHistoryTable(course) {
-  historyTableBody.innerHTML = '';
-  const periods = metadata.periods || [];
-
-  periods.forEach(p => {
-    // If course is Sem 1 only, hide Sem 2 rows completely
-    if (course.sem_offered === 'sem1' && p.semester === 2) return;
-    // If course is Sem 2 only, hide Sem 1 rows completely
-    if (course.sem_offered === 'sem2' && p.semester === 1) return;
-
-    const h = course.history[p.key];
-    // Skip empty rounds with 0 vacancy and 0 demand
-    if (!h || (h.vacancy === 0 && h.demand === 0)) return;
-
-    let ratioDisplay = '-';
-    let ratioClass = '';
-
-    if (h.vacancy === 0) {
-      if (h.demand > 0) {
-        ratioDisplay = '0 Seats';
-        ratioClass = 'text-danger font-bold';
-      }
-    } else {
-      const shortfall = h.demand - h.vacancy;
-      if (h.demand > h.vacancy) {
-        ratioDisplay = `${formatRatio(h.ratio)} (+${shortfall})`;
-        ratioClass = 'text-danger font-bold';
-      } else {
-        ratioDisplay = `${Math.round(h.ratio * 100)}%`;
-      }
-    }
-
-    const row = document.createElement('tr');
-    row.innerHTML = `
-      <td><strong>${h.ay} Sem ${h.semester}</strong></td>
-      <td>Round ${h.round}</td>
-      <td>${h.vacancy.toLocaleString()}</td>
-      <td><strong>${h.demand.toLocaleString()}</strong></td>
-      <td class="${ratioClass}">${ratioDisplay}</td>
-      <td>${h.alloc_main.toLocaleString()}</td>
-      <td class="${h.unalloc_quota > 0 ? 'text-danger font-bold' : ''}">${h.unalloc_quota.toLocaleString()}</td>
-      <td>${(h.unalloc_clash + h.unalloc_others + h.unalloc_workload).toLocaleString()}</td>
-    `;
-    historyTableBody.appendChild(row);
+function sortRows() {
+  const [key, order] = sort.value.split('_');
+  if (key === 'recent') return;
+  matched.sort((a, b) => {
+    if (!a.r !== !b.r) return a.r ? -1 : 1;
+    const x = a[key],
+      y = b[key];
+    if ((x == null) !== (y == null)) return x == null ? 1 : -1;
+    if (x === y) return a.code.localeCompare(b.code);
+    return (order === 'desc' ? -1 : 1) * (x > y ? 1 : -1);
   });
-
-  if (historyTableBody.children.length === 0) {
-    historyTableBody.innerHTML = '<tr><td colspan="8" style="text-align:center; color:#94a3b8;">No active registration records found for this course.</td></tr>';
-  }
 }
+function render(reset = true) {
+  if (!current) return;
+  if (reset) {
+    page = 1;
+    // A sticky search can be edited several pages down the results.
+    if ($('.toolbar').getBoundingClientRect().top < 0) window.scrollTo(0, 0);
+  }
+  const q = search.value.trim().toUpperCase();
+  const pool =
+    scope === 'explore' ? Object.values(db) : (scope === 'saved' ? saved : recent).map((code) => db[code]);
+  matched = [];
+  let total = 0,
+    demand = 0,
+    vacancy = 0,
+    over = 0;
+  for (const c of pool) {
+    const r = c.history[current.key];
+    if (!r && (only.checked || (!filters.archive && !q && scope === 'explore'))) continue;
+    if (q && !c.code.includes(q) && !c.title.toUpperCase().includes(q)) continue;
+    if (filters.faculty && filters.faculty !== c.faculty) continue;
+    if (filters.semester && filters.semester !== c.sem_offered) continue;
+    if (filters.grading && (filters.grading === 'graded' ? c.cscu : !c[filters.grading])) continue;
+    matched.push(rowFor(c));
+    if (r) {
+      total++;
+      demand += r.demand;
+      vacancy += r.vacancy;
+      if (r.demand > r.vacancy) over++;
+    }
+  }
+  sortRows();
+  if (q) {
+    const i = matched.findIndex((x) => x.code === q);
+    if (i > 0) matched.unshift(...matched.splice(i, 1));
+  }
+  $('#total').textContent = num(total);
+  $('#demand').textContent = num(demand);
+  $('#vacancy').textContent = num(vacancy);
+  $('#over').innerHTML = num(over) + (total ? `<small>${((100 * over) / total).toFixed(1)}%</small>` : '');
+  const leader = matched.reduce((best, item) => (item.ratio > (best?.ratio ?? 0) ? item : best), null);
+  $('#peak').textContent = leader
+    ? periodLabel(current) +
+      ' · Highest competition in these results: ' +
+      leader.code +
+      ' with ' +
+      num(leader.demand) +
+      ' applications for ' +
+      num(leader.vacancy) +
+      (leader.vacancy === 1 ? ' seat' : ' seats') +
+      ' (' +
+      ratio(leader.r) +
+      ').'
+    : '';
 
-// Populate Classes Breakdown Table
-function populateClassesTable(curRound) {
-  classesTableBody.innerHTML = '';
-  if (!curRound || !curRound.classes || curRound.classes.length === 0) {
-    classesTableBody.innerHTML = '<tr><td colspan="9" style="text-align:center; color:#94a3b8;">No class data available for this round.</td></tr>';
+  $('#clear').hidden = !search.value;
+  $('kbd').hidden = !!search.value;
+  const count = Object.values(filters).filter(Boolean).length;
+  $('#filter-count').textContent = count || '';
+  $('#reset').hidden = !count && !q && !only.checked;
+  $('#export').disabled = !matched.length;
+  $('#title').textContent = titles[scope];
+  $$('[data-view]').forEach((b) =>
+    b.setAttribute('aria-current', b.dataset.view === scope ? 'page' : 'false'),
+  );
+  $('#saved-count').textContent = saved.length || '';
+  $('#results-count').textContent =
+    num(matched.length) +
+    ' ' +
+    (matched.length === 1 ? 'course' : 'courses') +
+    (matched.length > total
+      ? ' · ' + num(matched.length - total) + ' outside round'
+      : scope === 'explore' && !q && !count && !only.checked
+        ? ' in this round · ' + num(Object.keys(db).length) + ' indexed'
+        : '');
+  renderPage();
+}
+function actions(c, full = false) {
+  const id = esc(c.code),
+    s = saved.includes(c.code),
+    chosen = comparison.includes(c.code);
+  return `<button data-save="${id}" aria-label="Save ${id}" title="${s ? 'Unsave' : 'Save'} ${id}" aria-pressed="${s}">${icon('bookmark')}${full ? (s ? 'Saved' : 'Save') : ''}</button>
+ <button data-pick="${id}" title="Compare ${id}" aria-label="Compare ${id}" aria-pressed="${chosen}">${icon(chosen ? 'check' : 'plus')}${full ? 'Compare' : ''}</button>`;
+}
+function identity(c, card) {
+  return `<button class="identity" data-code="${esc(c.code)}"><span class="code">${esc(c.code)}</span><span>${esc(c.title)}</span>${card ? `<small>${esc([c.faculty, semNames[c.sem_offered], c.credits && c.credits + ' units', c.su && 'S/U', c.cscu && 'CS/CU'].filter(Boolean).join(' · '))}</small>` : ''}</button>`;
+}
+function seatStatus(r) {
+  if (!r) return 'Outside round';
+  if (!r.vacancy) return r.demand ? num(r.demand) + ' short' : 'No seats';
+  return r.diff > 0
+    ? num(r.diff) + ' short'
+    : r.diff === 0
+      ? 'At capacity'
+      : r.demand / r.vacancy >= 0.8
+        ? 'High demand'
+        : 'Below capacity';
+}
+function renderPage() {
+  const cards = layout() === 'cards';
+  $$('[data-layout]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.layout === layout()));
+  const pages = Math.ceil(matched.length / pageSize);
+  page = Math.max(1, Math.min(page, pages));
+  const start = (page - 1) * pageSize,
+    rows = matched.slice(start, start + pageSize);
+  $('.paging').hidden = pages < 2;
+  $('#prev-page-btn').disabled = page === 1;
+  $('#next-page-btn').disabled = page === pages;
+  $('#page').textContent = `Page ${page} of ${pages}`;
+  if (!rows.length) {
+    const empty =
+      scope === 'saved' && !saved.length
+        ? 'Bookmark a course to keep it here.'
+        : scope === 'recent' && !recent.length
+          ? 'Open a course to start your history.'
+          : 'Try a different course code or clear the filters.';
+    results.innerHTML = `<div class="empty"><h2>No matching courses</h2><p>${empty}</p><button data-view="explore" class="outline">Browse all courses</button></div>`;
     return;
   }
-
-  curRound.classes.forEach(c => {
-    let ratio = '-';
-    let isOver = false;
-
-    if (c.vac > 0) {
-      const shortfall = c.dem - c.vac;
-      isOver = c.dem > c.vac;
-      const classRatio = c.dem / c.vac;
-      ratio = isOver ? `${formatRatio(classRatio)} (+${shortfall})` : formatRatio(classRatio);
-    } else if (c.dem > 0) {
-      ratio = `0 Seats (+${c.dem})`;
-      isOver = true;
-    }
-
-    const row = document.createElement('tr');
-    row.innerHTML = `
-      <td><strong>${c.class}</strong></td>
-      <td>${c.vac.toLocaleString()}</td>
-      <td><strong>${c.dem.toLocaleString()}</strong></td>
-      <td class="${isOver ? 'text-danger font-bold' : ''}">${ratio}</td>
-      <td>${c.main.toLocaleString()}</td>
-      <td>${c.res.toLocaleString()}</td>
-      <td class="${c.quota > 0 ? 'text-danger font-bold' : ''}">${c.quota.toLocaleString()}</td>
-      <td>${c.clash.toLocaleString()}</td>
-      <td>${(c.wl + c.oth).toLocaleString()}</td>
-    `;
-    classesTableBody.appendChild(row);
-  });
-}
-
-function semesterYears(semester) {
-  return [...new Set(metadata.periods.filter(p => p.semester === semester).map(p => p.ay))].sort();
-}
-
-function yearLabel(ay) {
-  return 'AY' + ay.split('/').map(year => year.slice(-2)).join('/');
-}
-
-function allocationSummary(row) {
-  const gap = row.demand - row.vacancy;
-  const capacity = gap > 0 ? `Shortfall of ${gap}` : gap < 0 ? `${-gap} more seats than applications` : 'Demand equals vacancy';
-  return `${capacity}. Main allocations: ${row.alloc_main}. Reserve allocations: ${row.alloc_reserve}.
-    Unallocated by reason: quota ${row.unalloc_quota}, clashes ${row.unalloc_clash},
-    workload ${row.unalloc_workload}, other ${row.unalloc_others}.`;
-}
-
-function updateYoYInsight(course, semNum, targetRound) {
-  if (!yoyInsightBox) return;
-  const selected = metadata.periods.find(p => p.key === currentPeriodKey);
-  const years = semesterYears(semNum);
-  const ay = selected.semester === semNum
-    ? selected.ay
-    : years.filter(y => y <= selected.ay).at(-1) || years[0];
-  const round = targetRound || selected.round;
-  const key = year => `${year}_S${semNum}_R${round}`;
-  const current = course.history[key(ay)];
-  const comparison = getPastYearComparison(course, key(ay));
-  const records = years.filter(year => course.history[key(year)]);
-  const metrics = records.map(year => {
-    const row = course.history[key(year)];
-    const ratio = row.vacancy ? formatRatio(row.ratio) : '0 seats';
-    return `<div class="yoy-metric-item">${yearLabel(year)}: <strong>${row.demand} demand</strong> / ${row.vacancy} seats (${ratio})</div>`;
-  });
-  let verdict = 'No record for this round in the selected year.';
-  if (current) {
-    verdict = allocationSummary(current);
-    if (comparison) {
-      const past = course.history[comparison.pastKey];
-      const delta = n => n > 0 ? '+' + n : String(n);
-      const change = comparison.pctChange === null ? '' : ` (${comparison.pctChange}%)`;
-      let trend = '';
-      if (current.vacancy && past.vacancy) {
-        const diff = current.ratio - past.ratio;
-        trend = Math.abs(diff) <= 0.1 ? 'Stable competition.' : diff > 0 ? 'Higher competition.' : 'Lower competition.';
-      }
-      verdict = `<strong>${trend}</strong> Compared with ${comparison.label}: demand ${delta(comparison.demandDiff)}${change},
-        seats ${delta(current.vacancy - past.vacancy)}. ${verdict}`;
-    } else {
-      verdict = 'No matching record from the previous year. ' + verdict;
-    }
-  }
-  const pills = [1, 2, 3].map(r => {
-    const available = years.some(year => course.history[`${year}_S${semNum}_R${r}`]);
-    return `<button type="button" class="round-pill-btn ${r === round ? 'active' : ''} ${available ? '' : 'pill-empty'}"
-      data-round="${r}">Round ${r}${available ? '' : ' (None)'}</button>`;
-  });
-  yoyInsightBox.innerHTML = `
-    <div class="yoy-insight-header">
-      <div class="yoy-insight-title">${ay ? yearLabel(ay) : ''} Semester ${semNum} · Round ${round}</div>
-      <div class="yoy-round-pills">${pills.join('')}</div>
-    </div>
-    <div class="yoy-insight-metrics">${metrics.join('')}</div>
-    <div class="yoy-verdict">${verdict}</div>`;
-  yoyInsightBox.querySelectorAll('.round-pill-btn').forEach(btn => {
-    btn.addEventListener('click', () => updateYoYInsight(course, semNum, Number(btn.dataset.round)));
-  });
-}
-
-// Render Comparison Chart with Chart.js
-function renderHistoricalChart(course) {
-  const canvas = document.getElementById('historicalChart');
-  const draw = config => {
-    canvas.parentElement.hidden = true;
-    if (typeof Chart === 'function') {
-      try {
-        canvas.parentElement.hidden = false;
-        activeChart = new Chart(canvas.getContext('2d'), config);
-        return;
-      } catch (error) {
-        console.warn('Chart unavailable', error);
-        canvas.parentElement.hidden = true;
-      }
-    }
-    chartSectionSub.textContent = 'Chart unavailable. See the history table below.';
+  const peak = matched.reduce((m, row) => Math.max(m, row.ratio || 0), 0) || 1;
+  const content = rows
+    .map(({ c, r, ratio: value, delta }) => {
+      const state = r?.diff > 0 ? 'negative' : r?.diff < 0 && value < 0.8 ? 'positive' : '';
+      const change = `<span class="delta">${signed(delta)}</span>`;
+      const badge = `<span class="badge ${state}">${seatStatus(r)}</span>`;
+      const buttons = `<div class="actions">${actions(c)}</div>`;
+      if (cards)
+        return `<article>${buttons}${identity(c, true)}<div class="card-data"><div>Vacancies<b>${num(r?.vacancy)}</b></div><div>Applications<b>${num(r?.demand)}</b></div><div>Competition<b>${ratio(r)}</b></div></div><div class="card-foot">${badge}<span>Demand vs last year ${change}</span></div></article>`;
+      return `<tr><td>${identity(c, false)}</td><td>${num(r?.vacancy)}</td><td>${num(r?.demand)}</td>
+ <td><div class="ratio">${value != null ? `<span class="meter" title="Relative to the highest ratio in these results"><i style="width:${(100 * value) / peak}%"></i></span>` : ''}${ratio(r)}</div></td>
+ <td class="secondary">${change}</td><td>${badge}</td><td>${buttons}</td></tr>`;
+    })
+    .join('');
+  const columns = {
+    code: 'Course',
+    vacancy: 'Vacancies',
+    demand: 'Applications',
+    ratio: 'Competition',
+    delta: 'Demand YoY',
+    diff: 'Seat gap',
   };
-  if (activeChart) {
-    activeChart.destroy();
-    activeChart = null;
-  }
-
-  const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
-  const currVacBg = isDark ? 'rgba(82, 157, 255, 0.92)' : 'rgba(0, 61, 124, 0.95)';
-  const currVacBorder = isDark ? '#3b82f6' : '#002752';
-  const pastVacBg = isDark ? 'rgba(148, 163, 184, 0.65)' : 'rgba(148, 163, 184, 0.85)';
-  const axisTicksColor = isDark ? '#94a3b8' : '#64748b';
-  const axisGridColor = isDark ? 'rgba(255, 255, 255, 0.08)' : '#f1f5f9';
-  const legendTextColor = isDark ? '#f1f5f9' : '#0f172a';
-  const tooltipBg = isDark ? 'rgba(21, 29, 44, 0.95)' : 'rgba(15, 23, 42, 0.95)';
-  const tooltipBorder = isDark ? '#263346' : 'transparent';
-
-  const chartSectionTitle = document.getElementById('chart-section-title');
-
-  if (currentChartMode === 's1' || currentChartMode === 's2') {
-    const semNum = currentChartMode === 's2' ? 2 : 1;
-
-    if (chartSectionTitle) chartSectionTitle.textContent = `Semester ${semNum} Multi-Year Comparison`;
-    const years = semesterYears(semNum);
-    chartSectionSub.textContent = `Demand and vacancy across ${years.map(yearLabel).join(', ')}`;
-    updateYoYInsight(course, semNum);
-
-    const labels = ['Round 1', 'Round 2', 'Round 3'];
-    const datasets = years.flatMap((year, index) => {
-      const rows = [1, 2, 3].map(r => course.history[`${year}_S${semNum}_R${r}`]);
-      const latest = index === years.length - 1;
-      return ['demand', 'vacancy'].map(field => {
-        const demand = field === 'demand';
-        return {
-          label: `${yearLabel(year)} S${semNum} ${demand ? 'Demand' : 'Vacancy'}`,
-          data: rows.map(row => row?.[field] ?? null),
-          backgroundColor: demand ? (latest ? '#ef7c00' : '#fbbf24') : (latest ? currVacBg : pastVacBg),
-          borderColor: demand ? '#c2410c' : currVacBorder,
-          borderWidth: 1,
-          borderRadius: 4
-        };
-      });
-    });
-
-    draw({
-      type: 'bar',
-      data: {
-        labels: labels,
-        datasets: datasets
-      },
-      options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        interaction: { mode: 'index', intersect: false },
-        onClick: (evt, elements) => {
-          if (elements && elements.length > 0) {
-            const clickedRound = elements[0].index + 1;
-            updateYoYInsight(course, semNum, clickedRound);
-          }
-        },
-        plugins: {
-          legend: {
-            position: 'top',
-            labels: {
-              color: legendTextColor,
-              font: { family: "'Plus Jakarta Sans', sans-serif", weight: '600', size: 11 },
-              usePointStyle: true,
-              boxWidth: 8
-            }
-          },
-          tooltip: {
-            backgroundColor: tooltipBg,
-            borderColor: tooltipBorder,
-            borderWidth: isDark ? 1 : 0,
-            titleColor: '#ffffff',
-            bodyColor: '#e2e8f0',
-            titleFont: { family: "'Plus Jakarta Sans', sans-serif", weight: '700', size: 13 },
-            bodyFont: { family: "'Plus Jakarta Sans', sans-serif", size: 12 },
-            padding: 10,
-            cornerRadius: 6
-          }
-        },
-        scales: {
-          x: {
-            grid: { display: false },
-            ticks: {
-              color: axisTicksColor,
-              font: { family: "'Plus Jakarta Sans', sans-serif", size: 11, weight: '600' }
-            }
-          },
-          y: {
-            beginAtZero: true,
-            grid: { color: axisGridColor },
-            ticks: {
-              color: axisTicksColor,
-              font: { family: "'Plus Jakarta Sans', sans-serif", size: 10 },
-              precision: 0
-            }
-          }
-        }
-      }
-    });
-
-  } else {
-    // Timeline mode: only include active rounds where course actually had demand or vacancy
-    if (chartSectionTitle) chartSectionTitle.textContent = 'Active Registration Timeline';
-    if (chartSectionSub) chartSectionSub.textContent = 'Demand (Applications) vs Vacancy (Seats) across active rounds';
-
-    if (yoyInsightBox) {
-      yoyInsightBox.innerHTML = `
-        <div class="yoy-insight-title">ℹ️ Timeline View</div>
-        <div>Showing active rounds chronologically. Rounds where the course was not offered are omitted.</div>
-      `;
-    }
-
-    const activePeriods = (metadata.periods || []).filter(p => {
-      // If Sem 1 only, hide Sem 2
-      if (course.sem_offered === 'sem1' && p.semester === 2) return false;
-      // If Sem 2 only, hide Sem 1
-      if (course.sem_offered === 'sem2' && p.semester === 1) return false;
-
-      const h = course.history[p.key];
-      return h && (h.vacancy > 0 || h.demand > 0);
-    });
-
-    const labels = [];
-    const vacancyData = [];
-    const demandData = [];
-
-    activePeriods.forEach(p => {
-      const h = course.history[p.key];
-      const shortAy = p.ay.replace(/AY/g, '').replace(/20(\d\d)/g, '$1');
-      labels.push(`${shortAy} S${p.semester} R${p.round}`);
-      vacancyData.push(h.vacancy);
-      demandData.push(h.demand);
-    });
-
-    draw({
-      type: 'bar',
-      data: {
-        labels: labels,
-        datasets: [
-          {
-            label: 'Demand (Applications)',
-            data: demandData,
-            backgroundColor: 'rgba(239, 124, 0, 0.85)',
-            borderColor: '#ef7c00',
-            borderWidth: 1,
-            borderRadius: 4
-          },
-          {
-            label: 'Available Vacancy (Seats)',
-            data: vacancyData,
-            backgroundColor: currVacBg,
-            borderColor: currVacBorder,
-            borderWidth: 1,
-            borderRadius: 4
-          }
-        ]
-      },
-      options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        interaction: { mode: 'index', intersect: false },
-        plugins: {
-          legend: {
-            position: 'top',
-            labels: {
-              color: legendTextColor,
-              font: { family: "'Plus Jakarta Sans', sans-serif", weight: '600', size: 11 },
-              usePointStyle: true,
-              boxWidth: 8
-            }
-          },
-          tooltip: {
-            backgroundColor: tooltipBg,
-            borderColor: tooltipBorder,
-            borderWidth: isDark ? 1 : 0,
-            titleColor: '#ffffff',
-            bodyColor: '#e2e8f0',
-            titleFont: { family: "'Plus Jakarta Sans', sans-serif", weight: '700', size: 13 },
-            bodyFont: { family: "'Plus Jakarta Sans', sans-serif", size: 12 },
-            padding: 10,
-            cornerRadius: 6
-          }
-        },
-        scales: {
-          x: {
-            grid: { display: false },
-            ticks: {
-              color: axisTicksColor,
-              font: { family: "'Plus Jakarta Sans', sans-serif", size: 10 }
-            }
-          },
-          y: {
-            beginAtZero: true,
-            grid: { color: axisGridColor },
-            ticks: {
-              color: axisTicksColor,
-              font: { family: "'Plus Jakarta Sans', sans-serif", size: 10 },
-              precision: 0
-            }
-          }
-        }
-      }
-    });
-  }
+  results.innerHTML = cards
+    ? `<div class="cards">${content}</div>`
+    : `<table aria-label="Matching courses"><thead><tr>${Object.entries(columns)
+        .map(([key, name]) => {
+          const active = sort.value.startsWith(key + '_'),
+            ascending = sort.value.endsWith('asc');
+          return `<th class="${key === 'delta' ? 'secondary' : ''}" aria-sort="${active ? (ascending ? 'ascending' : 'descending') : 'none'}"><button data-sort="${key}" title="${key === 'delta' ? 'Change in applications since the same round last year' : 'Sort by ' + name}">${name}${active ? icon(ascending ? 'up' : 'down') : ''}</button></th>`;
+        })
+        .join('')}<th aria-label="Save or compare"></th></tr></thead><tbody>${content}</tbody></table>`;
 }
 
-// Start Application on DOM Ready
-document.addEventListener('DOMContentLoaded', init);
-window.addEventListener('load', () => {
-  if (!activeChart && currentModalCourse && courseModal.style.display === 'flex') {
-    renderHistoricalChart(currentModalCourse);
+function toast(message) {
+  const n = $('#notice');
+  ($('#course-modal[open]') || document.body).append(n);
+  n.textContent = message;
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => (n.textContent = ''), 2600);
+}
+function show(id) {
+  const el = document.getElementById(id);
+  if (id === 'compare') renderComparison();
+  if (id === 'menu') el.append($('#sidebar'));
+  if (id === 'filters') {
+    form.reset();
+    for (const [k, v] of Object.entries(filters)) {
+      const field = form.elements.namedItem(k);
+      if (field.type === 'checkbox') field.checked = !!v;
+      else field.value = v;
+    }
+  }
+  el.showModal();
+  el.scrollTop = 0;
+  enter(el, id === 'compare' ? 0.22 : id === 'course-modal' ? 0.2 : 0.18, id === 'filters' ? 12 : 8);
+}
+function resetFilters() {
+  search.value = '';
+  filters = {};
+  only.checked = false;
+  render();
+}
+function syncActions(code, kind) {
+  $$('[data-save],.actions [data-pick]').forEach((b) => {
+    const id = b.dataset.save || b.dataset.pick;
+    if (id !== code) return;
+    const pressed = (b.dataset.save ? saved : comparison).includes(id);
+    b.setAttribute('aria-pressed', pressed);
+    if (b.dataset.save) b.title = (pressed ? 'Unsave ' : 'Save ') + id;
+    b.innerHTML =
+      icon(b.dataset.save ? 'bookmark' : pressed ? 'check' : 'plus') +
+      (b.closest('#details') ? (b.dataset.save ? (pressed ? 'Saved' : 'Save') : 'Compare') : '');
+    if (kind in b.dataset) pulse(b);
+  });
+  $('#saved-count').textContent = saved.length || '';
+}
+function pick(code) {
+  const has = comparison.includes(code);
+  if (!has && comparison.length === 4) {
+    toast('Compare up to four courses. Remove one first.');
+    return;
+  }
+  if (has) comparison.splice(comparison.indexOf(code), 1);
+  else comparison.push(code);
+  syncActions(code, 'pick');
+  const wasHidden = tray.hidden;
+  tray.hidden = !comparison.length;
+  $('#compare-count').textContent = comparison.length || '';
+  tray.innerHTML = `<div class="chips">${comparison.map((id) => `<button data-pick="${esc(id)}" aria-label="Remove ${esc(id)}">${esc(id)}${icon('x')}</button>`).join('')}</div><button id="discard">Clear</button><button class="primary" data-open="compare">Compare (${comparison.length})</button>`;
+  if (wasHidden && !tray.hidden) enter(tray, 0.22, 16);
+  if ($('#compare').open) renderComparison();
+}
+function exportCSV() {
+  const rows = [
+    [
+      'Course',
+      'Title',
+      'Faculty',
+      'Department',
+      'Period',
+      'Vacancies',
+      'Applications',
+      'Competition ratio',
+      'Demand change YoY',
+      'Main allocations',
+      'Reserve allocations',
+      'Quota rejections',
+      'Clashes',
+      'Workload',
+      'Other',
+    ],
+  ];
+  for (const { c, r, delta } of matched)
+    rows.push([
+      c.code,
+      c.title,
+      c.faculty,
+      c.dept,
+      current.key,
+      r?.vacancy,
+      r?.demand,
+      r?.vacancy ? (r.demand / r.vacancy).toFixed(4) : '',
+      delta,
+      r?.alloc_main,
+      r?.alloc_reserve,
+      r?.unalloc_quota,
+      r?.unalloc_clash,
+      r?.unalloc_workload,
+      r?.unalloc_others,
+    ]);
+  const quote = (v) => {
+    let text = String(v ?? '');
+    if (typeof v === 'string' && /^\s*[=+@-]/.test(text)) text = "'" + text;
+    return '"' + text.replaceAll('"', '""') + '"';
+  };
+  const csv = rows.map((row) => row.map(quote).join(',')).join('\r\n');
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(new Blob(['\uFEFF', csv], { type: 'text/csv;charset=utf-8' }));
+  link.download = 'coursereg-' + current.key.replace('/', '-') + '.csv';
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 3000);
+}
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (!b) {
+    if (e.target.matches('dialog')) {
+      const r = e.target.getBoundingClientRect();
+      if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)
+        e.target.close();
+    }
+    const course = e.target.closest('#results tbody tr,article')?.querySelector('[data-code]');
+    if (course) course.click();
+    return;
+  }
+  const d = b.dataset;
+  if ('close' in d) return b.closest('dialog').close();
+  if (d.themeVal) {
+    theme = d.themeVal;
+    applyTheme();
+    try {
+      localStorage.setItem('coursereg_theme', theme);
+    } catch {}
+    pulse(b);
+    return;
+  }
+  if (!current && ['filters', 'compare'].includes(d.open)) return;
+  if (d.open) return show(d.open);
+  if (!current) return;
+  if (d.view) {
+    $$('dialog[open]').forEach((el) => el.close());
+    scope = d.view;
+    setSort();
+    resetFilters();
+    window.scrollTo(0, 0);
+    return;
+  }
+  if (d.code) return openCourse(d.code);
+  if (d.pick) return pick(d.pick);
+  if (d.save) {
+    const id = d.save;
+    if (saved.includes(id)) saved = saved.filter((s) => s !== id);
+    else saved.unshift(id);
+    if (!save('saved', saved)) toast('Storage blocked. Saved for this session only.');
+    syncActions(id, 'save');
+    if (scope === 'saved' && !modal.open) {
+      render(false);
+      ($('#results [data-save]') || search).focus({ preventScroll: true });
+    }
+    return;
+  }
+  if (d.sort) {
+    const asc = sort.value === d.sort + '_desc' || (d.sort === 'code' && sort.value !== 'code_asc');
+    sort.value = d.sort + (asc ? '_asc' : '_desc');
+    render();
+    results.querySelector('[data-sort="' + d.sort + '"]').focus({ preventScroll: true });
+    return;
+  }
+  if (d.layout) {
+    layoutChoice = d.layout;
+    save('layout', d.layout);
+    renderPage();
+    pulse(b);
+    return;
+  }
+  switch (b.id) {
+    case 'clear':
+      search.value = '';
+      render();
+      search.focus();
+      break;
+    case 'reset':
+      resetFilters();
+      break;
+    case 'export':
+      exportCSV();
+      break;
+    case 'discard':
+      for (const id of [...comparison]) pick(id);
+      break;
+    case 'next-page-btn':
+    case 'prev-page-btn':
+      page += b.id === 'next-page-btn' ? 1 : -1;
+      renderPage();
+      $('.toolbar').scrollIntoView();
+      results.querySelector('[data-code]')?.focus({ preventScroll: true });
+      break;
   }
 });
-
+$('#menu').addEventListener('close', () => {
+  if (!$('#menu').open) $('#rail').append($('#sidebar'));
+});
+narrow.onchange = () => {
+  if (!narrow.matches) $('#menu').close();
+};
+mobile.onchange = () => {
+  if (current) renderPage();
+};
+document.addEventListener('keydown', (event) => {
+  if (event.key === '/' && !$('dialog[open]') && !event.target.matches('input,select,textarea')) {
+    event.preventDefault();
+    search.focus();
+    search.select();
+  }
+});
+form.onsubmit = (e) => {
+  e.preventDefault();
+  filters = Object.fromEntries(new FormData(form));
+  $('#filters').close();
+  render();
+};
+search.oninput = only.onchange = sort.onchange = () => render();
+period.onchange = () => {
+  current = periods.find((p) => p.key === period.value);
+  render();
+};
+async function init() {
+  try {
+    const load = async (file) => {
+      const res = await fetch('data/' + file + '.json');
+      if (!res.ok) throw Error(file);
+      return res.json();
+    };
+    const [meta, courses] = await Promise.all([load('metadata'), load('coursereg_data')]);
+    if (!meta.periods.length || !Object.keys(courses).length) throw Error('No reports');
+    db = courses;
+    periods = meta.periods;
+    $('#source').textContent =
+      num(Object.keys(db).length) + ' indexed courses · Updated ' + meta.last_updated.slice(0, 10) + '.';
+    current = periods.at(-1);
+    period.replaceChildren(...[...periods].reverse().map((p) => new Option(periodLabel(p), p.key)));
+    for (const faculty of meta.faculties) $('#faculty-select').add(new Option(faculty, faculty));
+    const stored = (key) => {
+      const list = read(key, []);
+      return Array.isArray(list) ? list.filter((k) => Object.hasOwn(db, k)) : [];
+    };
+    saved = stored('saved');
+    recent = stored('recent');
+    setSort();
+    render();
+    openShared();
+  } catch (err) {
+    console.error(err);
+    $('#results-count').textContent = 'Could not load course reports.';
+    results.innerHTML = '<button class="outline" id="retry">Retry</button>';
+    $('#retry').onclick = () => location.reload();
+  }
+}
+let installPrompt;
+window.addEventListener('beforeinstallprompt', (event) => {
+  event.preventDefault();
+  installPrompt = event;
+  $('#install').hidden = false;
+});
+$('#install').onclick = async () => {
+  await installPrompt.prompt();
+  installPrompt = null;
+  $('#install').hidden = true;
+};
+async function offline() {
+  try {
+    if (!('serviceWorker' in navigator)) throw Error();
+    const worker = await navigator.serviceWorker.register('./sw.js');
+    if (!worker.active) {
+      const ready = navigator.serviceWorker.ready;
+      let timer;
+      try {
+        await Promise.race([
+          ready,
+          new Promise((_, reject) => {
+            timer = setTimeout(reject, 45000);
+          }),
+        ]);
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+    $('#offline-state').textContent =
+      'This tracker and its course reports are available offline on this device.';
+  } catch {
+    $('#offline-state').textContent =
+      'Offline setup failed. Reopen online using HTTPS or localhost and allow site storage.';
+  }
+}
+document.addEventListener('DOMContentLoaded', () => {
+  init();
+  offline();
+});
