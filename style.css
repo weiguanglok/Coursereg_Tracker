@@ -582,6 +582,23 @@ article:hover {
   white-space: nowrap;
   display: inline-block;
 }
+.offering {
+  display: inline-block;
+  margin-top: 3px;
+  padding: 2px 6px;
+  border-radius: 5px;
+  font: 650 12px/1.5 'Plus Jakarta Sans', sans-serif;
+  color: var(--muted);
+  background: var(--track);
+}
+.offering.outside {
+  color: #805000;
+  background: #fff1cc;
+}
+:root[data-theme='dark'] .offering.outside {
+  color: #ffda88;
+  background: #42341c;
+}
 .negative {
   color: var(--danger);
   background: var(--pale);

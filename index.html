@@ -157,16 +157,24 @@
           </select></label
         >
         <label
-          >Semesters offered<select name="semester" id="sem-filter-select">
+          >Offered in the selected year<select name="semester" id="sem-filter-select">
             <option value="">Any semester</option>
+            <option value="1">Semester 1</option>
+            <option value="2">Semester 2</option>
             <option value="sem1">Semester 1 only</option>
             <option value="sem2">Semester 2 only</option>
             <option value="both">Both semesters</option>
+            <option value="3">Special term I</option>
+            <option value="4">Special term II</option>
           </select></label
         >
         <label class="toggle"
           ><input name="archive" type="checkbox" />Include courses outside this round</label
         >
+        <label class="toggle">
+          <input name="hideUnavailable" type="checkbox" />
+          <span>Hide courses not offered in <span id="filter-year"></span></span>
+        </label>
         <div class="row">
           <button type="reset">Reset</button><button class="primary">Apply filters</button>
         </div>
@@ -193,6 +201,12 @@
       </header>
       <div class="body prose">
         <p id="peak"></p>
+        <h3>Course availability</h3>
+        <p>Offered courses appear in NUSMods and this round. Outside round means NUSMods lists
+          the course for the selected year but this round has no record.</p>
+        <p>Not offered means a course listed in another year is missing from both the selected
+          year's NUSMods catalog and its CourseReg reports. The hide filter keeps unconfirmed
+          courses visible when sources disagree or a code cannot be verified.</p>
         <h3>Round 1 · Programme requirements</h3>
         <p>
           Early demand reflects priority registration for programme requirements. Check later rounds if you

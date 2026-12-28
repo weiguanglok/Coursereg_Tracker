@@ -7,7 +7,9 @@ import time
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 parser = argparse.ArgumentParser()
 parser.add_argument("--data-dir", default=os.path.join(BASE_DIR, "data"))
-DATA_DIR = parser.parse_args().data_dir
+parser.add_argument("--availability-only", action="store_true")
+args = parser.parse_args()
+DATA_DIR = args.data_dir
 data_path = os.path.join(DATA_DIR, "coursereg_data.json")
 meta_path = os.path.join(DATA_DIR, "metadata.json")
 
@@ -25,6 +27,58 @@ starts = {int(p["ay"].split("/")[0]) for p in meta["periods"]}
 if not courses or not starts:
     raise ValueError("Cannot enrich an empty database")
 years = [f"{year}-{year + 1}" for year in sorted(starts | {min(starts) - 1})]
+
+def refresh_availability():
+    catalogs = {}
+    for start in sorted(starts):
+        ay = f"{start}/{start + 1}"
+        url = f"https://api.nusmods.com/v2/{start}-{start + 1}/moduleList.json"
+        with urllib.request.urlopen(url, timeout=30) as response:
+            entries = json.load(response)
+        catalog = {m["moduleCode"]: sorted(set(m["semesters"])) for m in entries}
+        # Reject incomplete downloads before interpreting absent codes.
+        reported = {code for code, c in courses.items()
+                    if any(k.startswith(ay + "_") for k in c["history"])}
+        if (not catalog or len(catalog) != len(entries)
+                or len(reported & catalog.keys()) < 0.9 * len(reported)
+                or any(not terms or not set(terms) <= {1, 2, 3, 4} for terms in catalog.values())):
+            raise ValueError(f"Invalid or incomplete NUSMods catalog for {ay}")
+        catalogs[ay] = catalog
+        print(f"{ay}: {len(catalog)} NUSMods courses")
+
+    for code, course in courses.items():
+        reported_years = {key.split("_")[0] for key in course["history"]}
+        # Empty list means absent from a validated catalog. Omit conflicting
+        # years and codes never identified by NUSMods so they stay unconfirmed.
+        known = any(code in catalog for catalog in catalogs.values())
+        course["offerings"] = {
+            ay: catalog.get(code, []) for ay, catalog in catalogs.items()
+            if code in catalog or (known and ay not in reported_years)
+        }
+    meta["availability_checked"] = time.strftime("%Y-%m-%d")
+
+
+try:
+    refresh_availability()
+except (OSError, ValueError, KeyError, TypeError) as error:
+    if args.availability_only:
+        raise
+    # Report imports can still proceed offline. A new report invalidates
+    # any previous inference that this course was absent that year.
+    print(f"Keeping previous NUSMods availability snapshot: {error}")
+    for course in courses.values():
+        offerings = course.get("offerings", {})
+        for key in course["history"]:
+            ay = key.split("_")[0]
+            if offerings.get(ay) == []:
+                del offerings[ay]
+
+if args.availability_only:
+    with open(data_path, "w", encoding="utf-8") as f:
+        json.dump(courses, f, separators=(',', ':'))
+    with open(meta_path, "w", encoding="utf-8") as f:
+        json.dump(meta, f, indent=2)
+    raise SystemExit
 
 for yr in years:
     url = f"https://api.nusmods.com/v2/{yr}/moduleInformation.json"

@@ -119,7 +119,6 @@ function openCourse(code) {
   const tags = [
     c.faculty,
     c.dept,
-    semNames[c.sem_offered],
     c.credits && c.credits + ' units',
     c.su && 'S/U eligible',
     c.cscu && 'CS/CU',
@@ -128,6 +127,7 @@ function openCourse(code) {
     `<h2 id="modal-title">${esc(c.title)}</h2><p class="sub tags">${tags.map(esc).join(' · ')}</p>
  <div class="actions">${actions(c, true)}<button id="share">${icon('link')}Copy link</button><a id="nusmods-link" target="_blank" rel="noopener" href="https://nusmods.com/courses/${encodeURIComponent(code)}">NUSMods ${icon('external')}</a></div>
  <div class="row"><h3>${periodLabel(current)}</h3><button data-open="guide" aria-label="Round guide">${icon('info')}</button></div>
+ <p>NUSMods · ${ay(current.ay)} ${offeringBadge(c)}</p>
  <div class="summary"><div><span>Vacancies</span><strong id="ms-vacancy">${num(r?.vacancy)}</strong></div>
  <div><span>Applications</span><strong>${num(r?.demand)}</strong></div>
  <div><span>Competition</span><strong id="ms-ratio">${ratio(r)}</strong></div>
@@ -326,6 +326,7 @@ function drawChart() {
 function renderComparison() {
   const courses = comparison.map((code) => db[code]);
   const fields = [
+    ['Availability', offeringText],
     ['Vacancies', (c) => num(c.history[current.key]?.vacancy)],
     ['Applications', (c) => num(c.history[current.key]?.demand)],
     ['Competition', (c) => ratio(c.history[current.key])],

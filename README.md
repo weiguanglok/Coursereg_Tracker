@@ -90,6 +90,20 @@ Each report replaces its entire academic year, semester and round combination. O
 
 ---
 
+## NUSMods availability
+
+The report import checks the NUSMods `moduleList.json` catalog for each academic year.
+To refresh availability without reimporting reports, run `python enrich_from_nusmods.py --availability-only`.
+The footer shows the snapshot date. Switching periods uses the local snapshot and works offline.
+
+Each course's `offerings` maps academic years to semester numbers (3 and 4 are special terms).
+An empty list means a code known in another catalog appears in neither this year's catalog nor
+its CourseReg reports. Only these courses are hidden by the availability filter. A missing year
+means unconfirmed. A listed course missing from the selected round is marked Outside round.
+
+With Playwright and Chromium installed, run `node tests/availability.cjs` to check the interface
+at four viewport widths against the bundled data.
+
 ## 💻 Running Locally
 
 To test locally without an internet connection:

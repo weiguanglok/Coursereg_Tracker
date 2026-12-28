@@ -23,7 +23,32 @@ const ratio = (r) =>
       : (r.demand / r.vacancy).toFixed(
           Math.abs(r.demand - r.vacancy) > 0 && Math.abs(r.demand - r.vacancy) / r.vacancy < 0.005 ? 3 : 2,
         ) + '×';
-const semNames = { both: 'Sem 1 & 2', sem1: 'Sem 1 only', sem2: 'Sem 2 only' };
+const termNames = ['', 'Sem 1', 'Sem 2', 'Special term I', 'Special term II'];
+function matchesSemester(terms, choice) {
+  if (!terms?.length) return false;
+  if (choice === 'both') return terms.includes(1) && terms.includes(2);
+  if (choice === 'sem1' || choice === 'sem2')
+    return terms.length === 1 && choice === 'sem' + terms[0];
+  return terms.includes(Number(choice));
+}
+function availability(c) {
+  const terms = c.offerings?.[current.ay];
+  if (!terms) return { label: 'Unconfirmed', tone: 'unknown' };
+  if (!terms.length) return { label: 'Not offered', tone: 'negative' };
+  const inRound = !!c.history[current.key];
+  return {
+    label: inRound ? 'Offered' : 'Outside round',
+    tone: inRound ? 'positive' : 'outside',
+    semesters: terms.map((n) => termNames[n]).join(', '),
+  };
+}
+function offeringText(c) {
+  const { label, semesters } = availability(c);
+  return semesters ? label + ' · ' + semesters : label;
+}
+function offeringBadge(c) {
+  return `<small class="offering ${availability(c).tone}">${offeringText(c)}</small>`;
+}
 const paths = {
   books: 'M4 4v16M8 4v16M4 7h4M4 17h4M12 4v16M16 5l4 14M16 16l5-1',
   bookmark: 'M6 4q0-1 1-1h10q1 0 1 1v17l-6-4-6 4z',
@@ -213,7 +238,9 @@ function render(reset = true) {
     if (!r && (only.checked || (!filters.archive && !q && scope === 'explore'))) continue;
     if (q && !c.code.includes(q) && !c.title.toUpperCase().includes(q)) continue;
     if (filters.faculty && filters.faculty !== c.faculty) continue;
-    if (filters.semester && filters.semester !== c.sem_offered) continue;
+    const terms = c.offerings?.[current.ay];
+    if (filters.hideUnavailable && terms?.length === 0) continue;
+    if (filters.semester && !matchesSemester(terms, filters.semester)) continue;
     if (filters.grading && (filters.grading === 'graded' ? c.cscu : !c[filters.grading])) continue;
     matched.push(rowFor(c));
     if (r) {
@@ -277,10 +304,10 @@ function actions(c, full = false) {
  <button data-pick="${id}" title="Compare ${id}" aria-label="Compare ${id}" aria-pressed="${chosen}">${icon(chosen ? 'check' : 'plus')}${full ? 'Compare' : ''}</button>`;
 }
 function identity(c, card) {
-  return `<button class="identity" data-code="${esc(c.code)}"><span class="code">${esc(c.code)}</span><span>${esc(c.title)}</span>${card ? `<small>${esc([c.faculty, semNames[c.sem_offered], c.credits && c.credits + ' units', c.su && 'S/U', c.cscu && 'CS/CU'].filter(Boolean).join(' · '))}</small>` : ''}</button>`;
+  return `<button class="identity" data-code="${esc(c.code)}"><span class="code">${esc(c.code)}</span><span>${esc(c.title)}</span>${card ? `<small>${esc([c.faculty, c.credits && c.credits + ' units', c.su && 'S/U', c.cscu && 'CS/CU'].filter(Boolean).join(' · '))}</small>` : ''}${offeringBadge(c)}</button>`;
 }
 function seatStatus(r) {
-  if (!r) return 'Outside round';
+  if (!r) return '—';
   if (!r.vacancy) return r.demand ? num(r.demand) + ' short' : 'No seats';
   return r.diff > 0
     ? num(r.diff) + ' short'
@@ -357,6 +384,7 @@ function show(id) {
   if (id === 'menu') el.append($('#sidebar'));
   if (id === 'filters') {
     form.reset();
+    $('#filter-year').textContent = ay(current.ay);
     for (const [k, v] of Object.entries(filters)) {
       const field = form.elements.namedItem(k);
       if (field.type === 'checkbox') field.checked = !!v;
@@ -411,6 +439,7 @@ function exportCSV() {
       'Faculty',
       'Department',
       'Period',
+      'NUSMods availability',
       'Vacancies',
       'Applications',
       'Competition ratio',
@@ -430,6 +459,7 @@ function exportCSV() {
       c.faculty,
       c.dept,
       current.key,
+      offeringText(c),
       r?.vacancy,
       r?.demand,
       r?.vacancy ? (r.demand / r.vacancy).toFixed(4) : '',
@@ -579,6 +609,8 @@ async function init() {
     periods = meta.periods;
     $('#source').textContent =
       num(Object.keys(db).length) + ' indexed courses · Updated ' + meta.last_updated.slice(0, 10) + '.';
+    if (meta.availability_checked)
+      $('#source').textContent += ' NUSMods availability checked ' + meta.availability_checked + '.';
     current = periods.at(-1);
     period.replaceChildren(...[...periods].reverse().map((p) => new Option(periodLabel(p), p.key)));
     for (const faculty of meta.faculties) $('#faculty-select').add(new Option(faculty, faculty));

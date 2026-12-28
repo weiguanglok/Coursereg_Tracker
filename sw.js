@@ -1,6 +1,6 @@
 // Increment the shell version when deploying new assets.
 const prefix = 'coursereg-shell-';
-const cacheName = prefix + '2';
+const cacheName = prefix + '3';
 const files = [
   './',
   'index.html',
