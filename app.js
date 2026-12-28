@@ -235,7 +235,9 @@ function render(reset = true) {
     over = 0;
   for (const c of pool) {
     const r = c.history[current.key];
-    if (!r && (only.checked || (!filters.archive && !q && scope === 'explore'))) continue;
+    const oversubscribed = r && r.demand > r.vacancy;
+    if (only.checked && !oversubscribed) continue;
+    if (!r && !filters.archive && !q && scope === 'explore') continue;
     if (q && !c.code.includes(q) && !c.title.toUpperCase().includes(q)) continue;
     if (filters.faculty && filters.faculty !== c.faculty) continue;
     const terms = c.offerings?.[current.ay];
@@ -247,7 +249,7 @@ function render(reset = true) {
       total++;
       demand += r.demand;
       vacancy += r.vacancy;
-      if (r.demand > r.vacancy) over++;
+      if (oversubscribed) over++;
     }
   }
   sortRows();

@@ -14,13 +14,14 @@ async function check(browser, width) {
   page.setDefaultTimeout(5000);
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
-  // Serve the local checkout without requiring a separate HTTP server.
-  await page.route('http://localhost/**', route => {
-    const file = new URL(route.request().url()).pathname.slice(1) || 'index.html';
-    const local = path.resolve(__dirname, '..', file);
-    return fs.existsSync(local) ? route.fulfill({ path: local }) : route.fulfill({ status: 404 });
-  });
-  await page.goto('http://localhost/');
+  if (!process.env.SITE_URL) {
+    await page.route('http://localhost/**', route => {
+      const file = new URL(route.request().url()).pathname.slice(1) || 'index.html';
+      const local = path.resolve(__dirname, '..', file);
+      return fs.existsSync(local) ? route.fulfill({ path: local }) : route.fulfill({ status: 404 });
+    });
+  }
+  await page.goto(process.env.SITE_URL || 'http://localhost/');
   const click = selector => page.locator(selector).click();
   const search = code => page.fill('#search-input', code);
   const status = code => page.innerText('[data-code="' + code + '"] .offering');
@@ -30,7 +31,36 @@ async function check(browser, width) {
   const filters = () => click('[data-open="filters"]');
   const apply = () => click('#filters .primary');
   await page.waitForSelector('.identity');
+  const toggle = page.locator('#oversubscribed-toggle');
+  const checkOversubscribed = async key => {
+    const expected = Object.values(db).filter(c => {
+      const record = c.history[key];
+      return record && record.demand > record.vacancy;
+    }).map(c => c.code).sort();
+    const actual = await page.evaluate(() => matched.map(row => row.c.code).sort());
+    assert.equal(actual.length, expected.length, key);
+    assert.deepEqual(actual, expected);
+    return expected;
+  };
+  await toggle.check();
+  for (const { key } of periods) {
+    await page.selectOption('#period-select', key);
+    await checkOversubscribed(key);
+  }
   await page.selectOption('#period-select', '2026/2027_S1_R3');
+  const round = '2026/2027_S1_R3';
+  const codes = await checkOversubscribed(round);
+  if (width === 1440) {
+    const download = page.waitForEvent('download');
+    await click('#export');
+    const csv = fs.readFileSync(await (await download).path(), 'utf8');
+    assert.deepEqual(csv.split('\r\n').slice(1).map(line => line.split('"')[1]).sort(), codes);
+  }
+  await search('AR2328');
+  assert.equal(await page.locator('[data-code="AR2328"]').count(), 0);
+  await search('');
+  await toggle.uncheck();
+  assert.equal(await page.evaluate(() => matched.length), Object.values(db).filter(c => c.history[round]).length);
   await fit();
   for (const [code, label] of [
     ['AR1101A', 'Offered'], ['AR5423', 'Outside round'], ['ACC3714', 'Unconfirmed'],
@@ -68,6 +98,9 @@ async function check(browser, width) {
   assert(await page.isChecked('[name=hideUnavailable]'));
   await page.check('[name=archive]');
   await apply();
+  await toggle.check();
+  await checkOversubscribed(round);
+  await toggle.uncheck();
   for (const { ay, key } of periods) {
     await page.selectOption('#period-select', key);
     const expected = Object.values(db).filter(c => c.offerings[ay]?.length !== 0);
